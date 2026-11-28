@@ -1,4 +1,4 @@
-# PDF Reader CP 3.3
+# PDF Reader CP 3.4
 Programma opensource progettato da Peppe CP con l'aiuto della IA.
 
 Lettore PDF a schede in Rust (egui + PDFium): una sola barra in alto con schede e comandi di stampa, documento a tutto schermo.
@@ -12,7 +12,7 @@ In questa nuova build è stato aggiunto il supporto in inglese (attualmente supp
 
 ## Creare l'installer per Windows
 **Metodo 1 - sul tuo PC (Windows 10/11 x64):** installa Rust (https://rustup.rs), poi doppio clic su `build.bat`.
-Scarica da solo pdfium.dll e Inno Setup e produce `dist\PDFReaderCP_Setup_3.3.exe`.
+Scarica da solo pdfium.dll e Inno Setup e produce `dist\PDFReaderCP_Setup_3.4.exe`.
 
 **Metodo 2 - senza installare nulla:** carica la cartella su GitHub, poi Actions > "Crea installer" > Run workflow.
 L'installer si scarica dagli "Artifacts" a fine lavoro.
@@ -20,8 +20,8 @@ L'installer si scarica dagli "Artifacts" a fine lavoro.
 ## Uso
 - Barra del titolo (una sola riga): **File** | schede (tutto lo spazio disponibile) | icone **Stampa…**, **Stampa subito**, **STAMPA TUTTO** | riduci / massimizza / chiudi.
 - Menu **File**: Apri, Chiudi scheda / tutte, Stampa…, Stampa subito, STAMPA TUTTO, Stampante, Pagine per foglio, Schermo intero, **Info**, Esci.
-- **Info**: mostra la versione (3.3) e il pulsante **Cerca la versione piu' recente**, che controlla le release su GitHub senza bloccare il programma e, se ce n'e' una nuova, offre il link alla pagina delle release.
-- **Stampa…** (Ctrl+P): anteprima dettagliata (1, 2, 4, 6, 9, 16 pagine per foglio), copie, fascicola, intervallo, scala, rotazione, centratura. La finestra si sposta trascinando la barra del titolo.
+- **Info**: mostra la versione (3.4) e il pulsante **Cerca la versione piu' recente**, che controlla le release su GitHub senza bloccare il programma e, se ce n'e' una nuova, offre il link alla pagina delle release.
+- **Stampa…** (Ctrl+P): anteprima dettagliata (1, 2, 4, 6, 9, 16 pagine per foglio), copie, fascicola, intervallo (anche **Tutto tranne**, per esempio tutte le pagine tranne la 3 e la 4), scala, rotazione, centratura. La finestra si sposta trascinando la barra del titolo.
 - **Stampa subito** (Ctrl+Maiusc+P): scheda corrente con le ultime impostazioni, senza anteprima.
 - **STAMPA TUTTO / A GRUPPO**: finestra grande con l'elenco delle schede aperte; accanto a ogni file si scrivono le pagine da stampare (vuoto = tutte). In alto i totali: pagine totali da stampare, fogli per copia, copie e totale fogli. Due pulsanti: **STAMPA A GRUPPO** (un solo lavoro, con le pagine scelte impaginate insieme: la pagina 1 del file 1 e la pagina 3 del file 2 possono stare sullo stesso foglio, per esempio 2 su 1) e **STAMPA TUTTO** (ogni file resta un lavoro separato con tutte le sue pagine, come nella stampa standard, utile per la fascicolazione del driver). Il tasto si raggiunge dall'icona con le pagine impilate o da File > STAMPA TUTTO / A GRUPPO...
 - **Preferenze del driver**: scegliendo una stampante nella finestra Stampa, colore (per esempio bianco e nero se la stampante e' impostata cosi'), copie, pagine per foglio e carta vengono presi dalle preferenze attuali del driver/CUPS; le modifiche fatte a mano restano valide fino al cambio di stampante.
@@ -34,7 +34,8 @@ L'installer si scarica dagli "Artifacts" a fine lavoro.
 - **Testo selezionabile**: trascina il mouse sul testo della pagina, poi Ctrl+C (o tasto destro > Copia). Ctrl+A seleziona tutto il testo della pagina. I PDF scansionati (solo immagini) non hanno testo da selezionare.
 - Con il testo selezionato non si trascina piu' la pagina col mouse: usa rotellina e barre di scorrimento.
 - **Stampa...**: pulsante **Impostazioni driver stampante...** (proprieta' del driver: fronte/retro, vassoio, qualita', colore, finitura...). Le scelte del driver vengono usate nella stampa e ricordate per quella stampante; la carta dell'anteprima segue quella del driver.
-- **Colore e luminosita'**: Colori / Automatico / Bianco e nero (in pratica scala di grigi) con cursori Scuro-Chiaro e Contrasto (valido per anteprima e stampa).
+- **Opzioni stampante (CUPS)** (macOS/Linux): restano nascoste nel tasto **Opzioni stampante (CUPS)…** della finestra Stampa e si aprono solo quando servono; quando ci sono opzioni attive il tasto lo segnala con la scritta *opzioni attive*.
+- **Colore e luminosita'**: Colori / Automatico / Bianco e nero (in pratica scala di grigi) con cursori Scuro-Chiaro e Contrasto (valido per anteprima e stampa). Il tasto **Reimposta luminosità e contrasto** riporta entrambi i cursori a zero.
 - **Copie**: pulsanti - e + accanto al numero. Con piu' di una copia il programma chiede conferma ("Sicuro di voler stampare N copie del file?", oppure "...dei file aperti?" con STAMPA TUTTO).
 - **Fluidita'**: i PDF restano aperti in memoria; durante ridimensionamento e zoom la pagina non viene ridisegnata a ogni passo (si affina appena ti fermi); nell'anteprima di stampa il cursore chiaro/scuro e la scelta del colore non ricompongono il foglio.
 - **Strumenti** (accanto alle icone di stampa): **Seleziona testo** (T) e **Sposta la pagina con il mouse** (H, trascinando la pagina).
@@ -45,6 +46,7 @@ L'installer si scarica dagli "Artifacts" a fine lavoro.
 - **In secondo piano**: con l'opzione attiva (anche da File > Apri sempre in secondo piano) la finestra parte senza prendere il focus e i PDF aperti da un secondo avvio si aggiungono come schede senza portarla davanti.
 - **Stampa poster**: nella finestra Stampa... l'opzione *Stampa poster (una pagina su piu' fogli)* ingrandisce una sola pagina e la divide su piu' fogli (griglie 1x2, 2x1, 2x2, 3x2, 2x3, 3x3, 4x4) con sovrapposizione regolabile in millimetri sui lati interni, per unire i fogli senza tagliare il disegno. L'anteprima mostra il singolo foglio con riga e colonna nella griglia; con il poster sono disattivate le pagine per foglio e la scala (la pagina e' adattata all'intero poster). Nella striscia di sovrapposizione ogni foglio riporta i **segni di taglio** (due tacche per lato interno) e la scritta **R<riga>C<colonna>** per riconoscere e montare i fogli; con sovrapposizione 0 mm i segni non vengono stampati.
 - **Intervallo personalizzato**: si possono ripetere le pagine, per esempio `1,1` (pagina 1 due volte, utile con 2 su 1), `2x3` (pagina 2 tre volte) o `1-3x2` (ogni pagina due volte).
+- **Tutto tranne**: nella finestra Stampa si sceglie *Tutto tranne* e si scrivono le pagine da saltare (per esempio `3-4`, oppure `3-4, 7`): il programma stampa tutte le altre. Accanto al campo compare subito quante pagine verranno stampate; vuoto = tutte.
 - **Schede**: la barra di scorrimento compare sotto le schede solo quando sono troppe.
 - **Mini anteprime**: il pulsante con le paginette accanto agli strumenti (o File > Mini anteprime delle pagine) apre a sinistra la colonna con le miniature di tutte le pagine; un clic porta a quella pagina. Su macOS il menu accanto alla mela (Informazioni, Nascondi, Esci...) e' in italiano.
 

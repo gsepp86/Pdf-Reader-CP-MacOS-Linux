@@ -31,7 +31,13 @@ const PDFIUM_LIB: &str = "libpdfium.so";
 
 // ---------- impostazioni di stampa (salvate: servono a "Stampa subito") ----------
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
-enum PageSel { All, Current, Custom }
+enum PageSel {
+    All,
+    Current,
+    Custom,
+    /// Tutte le pagine tranne quelle indicate (es. "3-4": stampa tutto fuorche' le pagine 3 e 4).
+    Except,
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 enum ScaleMode { Fit, Actual, Custom }
@@ -65,10 +71,10 @@ impl PrintPrefs {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
-struct Settings { lang: Lang, printer: String, copies: u32, collate: bool, sel: PageSel, custom: String, scale: ScaleMode, pct: u32, rotate: bool, center: bool, nup: u32, border: bool, color: ColorMode, bright: i32, contrast: i32, drv_printer: String, drv_mode: String, background: bool, start_max: bool, start_pan: bool, fit_page: bool, ask_copies: bool, start_mode: StartMode, reset_std: bool, use_driver_defaults: bool, poster: bool, poster_cols: u32, poster_rows: u32, poster_ov: f32, mine: PrintPrefs, tabs_pin: bool, thumbs: bool }
+struct Settings { lang: Lang, printer: String, copies: u32, collate: bool, sel: PageSel, custom: String, except: String, scale: ScaleMode, pct: u32, rotate: bool, center: bool, nup: u32, border: bool, color: ColorMode, bright: i32, contrast: i32, drv_printer: String, drv_mode: String, background: bool, start_max: bool, start_pan: bool, fit_page: bool, ask_copies: bool, start_mode: StartMode, reset_std: bool, use_driver_defaults: bool, poster: bool, poster_cols: u32, poster_rows: u32, poster_ov: f32, mine: PrintPrefs, tabs_pin: bool, thumbs: bool }
 impl Default for Settings {
     fn default() -> Self {
-        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), scale: ScaleMode::Fit, pct: 100, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, drv_printer: String::new(), drv_mode: String::new(), background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false }
+        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), except: String::new(), scale: ScaleMode::Fit, pct: 100, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, drv_printer: String::new(), drv_mode: String::new(), background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false }
     }
 }
 impl Settings {
@@ -89,7 +95,7 @@ impl Settings {
             if self.use_driver_defaults { self.drv_printer.clear(); self.drv_mode.clear(); } // si usano le impostazioni predefinite del driver
         }
         if self.reset_std {
-            self.nup = 1; self.sel = PageSel::All; self.custom = "1-".into();
+            self.nup = 1; self.sel = PageSel::All; self.custom = "1-".into(); self.except.clear();
             self.scale = ScaleMode::Fit; self.pct = 100; self.collate = true;
         }
     }
@@ -120,24 +126,33 @@ fn pages_for(st: &Settings, cur: usize, n: usize) -> Vec<usize> {
     match st.sel {
         PageSel::All => (0..n).collect(),
         PageSel::Current => vec![cur],
-        PageSel::Custom => {
-            // es. "1-3, 5"  |  "1,1" = pagina 1 due volte  |  "2x3" = pagina 2 per 3 volte (anche "1-3x2": ogni pagina due volte)
-            let mut v = vec![];
-            for part in st.custom.split(',') {
-                let part = part.trim().to_lowercase();
-                let (spec, rep) = match part.split_once('x') {
-                    Some((a, k)) => (a.trim().to_string(), k.trim().parse::<usize>().unwrap_or(1).clamp(1, 99)),
-                    None => (part.clone(), 1),
-                };
-                let (a, b) = match spec.split_once('-') {
-                    Some((a, b)) => (a.trim().parse::<usize>().unwrap_or(1), if b.trim().is_empty() { n } else { b.trim().parse::<usize>().unwrap_or(n) }),
-                    None => { let x = spec.trim().parse::<usize>().unwrap_or(0); (x, x) }
-                };
-                for p in a.max(1)..=b.min(n) { for _ in 0..rep { v.push(p - 1); } }
-            }
-            v
+        PageSel::Custom => pages_in_spec(&st.custom, n),
+        PageSel::Except => {
+            // tutte le pagine tranne quelle indicate: "3-4" esclude la 3 e la 4
+            let mut skip = vec![false; n];
+            for p in pages_in_spec(&st.except, n) { if p < n { skip[p] = true; } }
+            (0..n).filter(|p| !skip[*p]).collect()
         }
     }
+}
+
+/// Pagine indicate da un testo tipo "1-3, 5": indici da 0.
+/// Valgono anche "1,1" (pagina 1 due volte) e "2x3" (pagina 2 tre volte).
+fn pages_in_spec(spec: &str, n: usize) -> Vec<usize> {
+    let mut v = vec![];
+    for part in spec.split(',') {
+        let part = part.trim().to_lowercase();
+        let (spec, rep) = match part.split_once('x') {
+            Some((a, k)) => (a.trim().to_string(), k.trim().parse::<usize>().unwrap_or(1).clamp(1, 99)),
+            None => (part.clone(), 1),
+        };
+        let (a, b) = match spec.split_once('-') {
+            Some((a, b)) => (a.trim().parse::<usize>().unwrap_or(1), if b.trim().is_empty() { n } else { b.trim().parse::<usize>().unwrap_or(n) }),
+            None => { let x = spec.trim().parse::<usize>().unwrap_or(0); (x, x) }
+        };
+        for p in a.max(1)..=b.min(n) { for _ in 0..rep { v.push(p - 1); } }
+    }
+    v
 }
 
 /// Fogli prodotti da `pages` pagine, senza contare le copie.
@@ -642,7 +657,7 @@ struct Doc { id: u64, pdf: PdfDocument<'static>, path: PathBuf, name: String, si
 #[derive(PartialEq, Clone, Copy)]
 enum Tab { Home, Doc(usize) }
 type PvKey = (u64, ColorMode, i32, i32); // versione del foglio + colore + chiaro/scuro + contrasto
-type RawKey = (usize, usize, PageSel, String, u32, bool, ScaleMode, u32, bool, bool, (i32, i32), (bool, (u32, u32), f32));
+type RawKey = (usize, usize, PageSel, String, String, u32, bool, ScaleMode, u32, bool, bool, (i32, i32), (bool, (u32, u32), f32));
 /// Carattere del testo di una pagina: unicode + riquadro [sinistra, basso, destra, alto] in punti PDF.
 struct TCh { c: char, r: [f32; 4] }
 /// Selezione di testo: documento, pagina, indice del primo e dell'ultimo carattere.
@@ -680,6 +695,7 @@ struct App {
     over_acc: f32, over_at: Instant, edge: (bool, bool), scroll_reset: Option<bool>, tabs_overflow: bool,
     task: Option<PrintTask>, tab_drag: Option<usize>, next_id: u64,
     bar_hide: Instant, bar_lit: Instant, // barra a scomparsa su macOS: quando ritirarla e quando e' evidenziata
+    cups_open: bool, // opzioni della coda CUPS aperte (si mostrano solo col tasto, macOS/Linux)
 }
 
 impl App {
@@ -708,7 +724,7 @@ impl App {
         detect_byte_order(pdfium);
         let start_pan = st.start_pan;
         let ipc = listener.map(|l| { let (tx, rx) = std::sync::mpsc::channel(); serve(l, tx, cc.egui_ctx.clone()); rx });
-        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, pall_spec: Vec::new(), drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), pwd: None };
+        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, pall_spec: Vec::new(), drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), pwd: None, cups_open: false };
         #[cfg(target_os = "macos")]
         {
             mac_open::attach(cc.egui_ctx.clone());
@@ -1293,8 +1309,14 @@ impl App {
                         });
                         #[cfg(not(windows))]
                         {
-                            ui.label(RichText::new(t("Opzioni stampante (CUPS)", "Printer options (CUPS)")).strong().color(ACCENT));
-                            cups_options(ui, &self.cfg.mine.printer, &mut self.cfg.mine.drv_printer, &mut self.cfg.mine.drv_mode);
+                            ui.horizontal(|ui| {
+                                let tasto = format!("{} {}", if self.cups_open { "▾" } else { "▸" }, t("Opzioni stampante (CUPS)…", "Printer options (CUPS)…"));
+                                if ui.add(Button::new(tasto).min_size(Vec2::new(270.0, 32.0))).clicked() { self.cups_open = !self.cups_open; }
+                                if !self.cfg.mine.drv_mode.is_empty() { ui.label(RichText::new(t("opzioni attive", "options on")).weak()); }
+                            });
+                            if self.cups_open {
+                                cups_options(ui, &self.cfg.mine.printer, &mut self.cfg.mine.drv_printer, &mut self.cfg.mine.drv_mode);
+                            }
                         }
                         if ui.add(Button::new(t("Prendi le impostazioni di stampa attuali", "Take the current print settings")).min_size(Vec2::new(250.0, 32.0))).clicked() { take = true; }
                     });
@@ -1350,7 +1372,7 @@ impl App {
         let prev = self.prev.min(sheets.saturating_sub(1));
         // anteprima: il foglio si ricompone solo se cambiano pagine/scala/carta; colore e chiaro/scuro si applicano al volo
         let d0 = &self.draft;
-        let rk: RawKey = (di, prev, d0.sel, d0.custom.clone(), d0.nup, d0.border, d0.scale, d0.pct, d0.rotate, d0.center, (self.paper.0 as i32, self.paper.1 as i32), (d0.poster, (d0.poster_cols, d0.poster_rows), d0.poster_ov));
+        let rk: RawKey = (di, prev, d0.sel, d0.custom.clone(), d0.except.clone(), d0.nup, d0.border, d0.scale, d0.pct, d0.rotate, d0.center, (self.paper.0 as i32, self.paper.1 as i32), (d0.poster, (d0.poster_cols, d0.poster_rows), d0.poster_ov));
         if self.pv_raw.as_ref().map(|r| &r.0) != Some(&rk) {
             self.pv_gen += 1;
             self.pv_raw = pages.chunks(nup).nth(prev / per)
@@ -1416,13 +1438,25 @@ impl App {
                             }
                             #[cfg(not(windows))]
                             {
-                                // interfaccia di stampa: le opzioni della coda CUPS si scelgono qui
-                                ui.label(RichText::new(t("Opzioni stampante (CUPS)", "Printer options (CUPS)")).strong().color(ACCENT));
-                                cups_options(ui, &self.draft.printer, &mut self.draft.drv_printer, &mut self.draft.drv_mode);
-                                if !self.draft.drv_mode.is_empty()
-                                    && ui.add(Button::new(t("Azzera opzioni", "Clear options")).min_size(Vec2::new(160.0, 30.0))).clicked()
-                                {
-                                    drv_reset = true;
+                                // le opzioni della coda CUPS restano nascoste dietro un tasto:
+                                // fronte/retro, vassoio, qualita'... si aprono solo se servono
+                                ui.horizontal(|ui| {
+                                    let tasto = format!("{} {}", if self.cups_open { "▾" } else { "▸" }, t("Opzioni stampante (CUPS)…", "Printer options (CUPS)…"));
+                                    if ui.add(Button::new(tasto).min_size(Vec2::new(270.0, 32.0)))
+                                        .on_hover_text(t("Apre le opzioni della coda: fronte/retro, vassoio, qualità, colore...", "Opens the queue options: duplex, tray, quality, color..."))
+                                        .clicked()
+                                    {
+                                        self.cups_open = !self.cups_open;
+                                    }
+                                    if !self.draft.drv_mode.is_empty() { ui.label(RichText::new(t("opzioni attive", "options on")).weak()); }
+                                });
+                                if self.cups_open {
+                                    cups_options(ui, &self.draft.printer, &mut self.draft.drv_printer, &mut self.draft.drv_mode);
+                                    if !self.draft.drv_mode.is_empty()
+                                        && ui.add(Button::new(t("Azzera opzioni", "Clear options")).min_size(Vec2::new(160.0, 30.0))).clicked()
+                                    {
+                                        drv_reset = true;
+                                    }
                                 }
                             }
                             ui.horizontal(|ui| {
@@ -1436,14 +1470,25 @@ impl App {
                         ui.group(|ui| {
                             let titolo_pagine = if lang::english() { format!("Page range · {n} in total") } else { format!("Intervallo pagine · {n} totali") };
                             ui.label(RichText::new(titolo_pagine).strong().color(ACCENT));
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.radio_value(&mut self.draft.sel, PageSel::All, t("Tutto", "All"));
                                 ui.radio_value(&mut self.draft.sel, PageSel::Current, t("Corrente", "Current"));
                                 ui.radio_value(&mut self.draft.sel, PageSel::Custom, t("Personalizzato", "Custom"));
+                                ui.radio_value(&mut self.draft.sel, PageSel::Except, t("Tutto tranne", "All except"));
                             });
                             if self.draft.sel == PageSel::Custom {
                                 ui.text_edit_singleline(&mut self.draft.custom);
                                 ui.label(RichText::new(t("Esempi: 1-3, 5  ·  1,1 (pagina 1 due volte)  ·  2x3 (pagina 2 tre volte)", "Examples: 1-3, 5  ·  1,1 (page 1 twice)  ·  2x3 (page 2 three times)")).weak().small());
+                            }
+                            if self.draft.sel == PageSel::Except {
+                                // stampa tutte le pagine fuorche' quelle scritte qui (es. "3-4")
+                                ui.horizontal(|ui| {
+                                    ui.label(t("Pagine da saltare:", "Pages to skip:"));
+                                    ui.add(egui::TextEdit::singleline(&mut self.draft.except).hint_text(t("es. 3-4", "e.g. 3-4")).desired_width(140.0));
+                                    let k = pages_for(&self.draft, self.docs[di].cur, n).len();
+                                    ui.label(RichText::new(if lang::english() { format!("→ {k} pages will be printed") } else { format!("→ {k} pagine da stampare") }).strong());
+                                });
+                                ui.label(RichText::new(t("Stampa tutte le pagine tranne quelle indicate (es. 3-4, 7). Vuoto = tutte.", "Prints every page except the ones listed here (e.g. 3-4, 7). Empty = all pages.")).weak().small());
                             }
                         });
                         ui.group(|ui| {
@@ -1510,6 +1555,13 @@ impl App {
                                 if ui.add(Button::new("0").min_size(Vec2::new(36.0, 30.0))).on_hover_text(t("Azzera il contrasto", "Reset contrast")).clicked() { self.draft.contrast = 0; }
                                 ui.label(RichText::new(t("Basso ─ Alto", "Low ─ High")).weak().small());
                             });
+                            if ui.add(Button::new(t("Reimposta luminosità e contrasto", "Reset brightness and contrast")).min_size(Vec2::new(270.0, 30.0)))
+                                .on_hover_text(t("Riporta i due cursori a 0, come nel PDF originale", "Sets both sliders back to 0, as in the original PDF"))
+                                .clicked()
+                            {
+                                self.draft.bright = 0;
+                                self.draft.contrast = 0;
+                            }
                         });
                         ui.label(RichText::new(t("Le impostazioni vengono ricordate per «Stampa subito».", "These settings are remembered for \"Print now\".")).weak());
                     });
