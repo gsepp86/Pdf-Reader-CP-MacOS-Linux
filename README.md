@@ -1,4 +1,4 @@
-# PDF Reader CP 3.4
+# PDF Reader CP 3.5
 Programma opensource progettato da Peppe CP con l'aiuto della IA.
 
 Lettore PDF a schede in Rust (egui + PDFium): una sola barra in alto con schede e comandi di stampa, documento a tutto schermo.
@@ -12,7 +12,7 @@ In questa nuova build è stato aggiunto il supporto in inglese (attualmente supp
 
 ## Creare l'installer per Windows
 **Metodo 1 - sul tuo PC (Windows 10/11 x64):** installa Rust (https://rustup.rs), poi doppio clic su `build.bat`.
-Scarica da solo pdfium.dll e Inno Setup e produce `dist\PDFReaderCP_Setup_3.4.exe`.
+Scarica da solo pdfium.dll e Inno Setup e produce `dist\PDFReaderCP_Setup_3.5.exe`.
 
 **Metodo 2 - senza installare nulla:** carica la cartella su GitHub, poi Actions > "Crea installer" > Run workflow.
 L'installer si scarica dagli "Artifacts" a fine lavoro.
@@ -20,7 +20,7 @@ L'installer si scarica dagli "Artifacts" a fine lavoro.
 ## Uso
 - Barra del titolo (una sola riga): **File** | schede (tutto lo spazio disponibile) | icone **Stampa…**, **Stampa subito**, **STAMPA TUTTO** | riduci / massimizza / chiudi.
 - Menu **File**: Apri, Chiudi scheda / tutte, Stampa…, Stampa subito, STAMPA TUTTO, Stampante, Pagine per foglio, Schermo intero, **Info**, Esci.
-- **Info**: mostra la versione (3.4) e il pulsante **Cerca la versione piu' recente**, che controlla le release su GitHub senza bloccare il programma e, se ce n'e' una nuova, offre il link alla pagina delle release.
+- **Info**: mostra la versione (3.5) e il pulsante **Cerca la versione piu' recente**, che controlla le release su GitHub senza bloccare il programma e, se ce n'e' una nuova, offre il link alla pagina delle release.
 - **Stampa…** (Ctrl+P): anteprima dettagliata (1, 2, 4, 6, 9, 16 pagine per foglio), copie, fascicola, intervallo (anche **Tutto tranne**, per esempio tutte le pagine tranne la 3 e la 4), scala, rotazione, centratura. La finestra si sposta trascinando la barra del titolo.
 - **Stampa subito** (Ctrl+Maiusc+P): scheda corrente con le ultime impostazioni, senza anteprima.
 - **STAMPA TUTTO / A GRUPPO**: finestra grande con l'elenco delle schede aperte; accanto a ogni file si scrivono le pagine da stampare (vuoto = tutte). In alto i totali: pagine totali da stampare, fogli per copia, copie e totale fogli. Due pulsanti: **STAMPA A GRUPPO** (un solo lavoro, con le pagine scelte impaginate insieme: la pagina 1 del file 1 e la pagina 3 del file 2 possono stare sullo stesso foglio, per esempio 2 su 1) e **STAMPA TUTTO** (ogni file resta un lavoro separato con tutte le sue pagine, come nella stampa standard, utile per la fascicolazione del driver). Il tasto si raggiunge dall'icona con le pagine impilate o da File > STAMPA TUTTO / A GRUPPO...
@@ -36,6 +36,7 @@ L'installer si scarica dagli "Artifacts" a fine lavoro.
 - **Stampa...**: pulsante **Impostazioni driver stampante...** (proprieta' del driver: fronte/retro, vassoio, qualita', colore, finitura...). Le scelte del driver vengono usate nella stampa e ricordate per quella stampante; la carta dell'anteprima segue quella del driver.
 - **Opzioni stampante (CUPS)** (macOS/Linux): restano nascoste nel tasto **Opzioni stampante (CUPS)…** della finestra Stampa e si aprono solo quando servono; quando ci sono opzioni attive il tasto lo segnala con la scritta *opzioni attive*.
 - **Colore e luminosita'**: Colori / Automatico / Bianco e nero (in pratica scala di grigi) con cursori Scuro-Chiaro e Contrasto (valido per anteprima e stampa). Il tasto **Reimposta luminosità e contrasto** riporta entrambi i cursori a zero.
+- **Salva in PDF…**: nella finestra Stampa il tasto accanto a **Stampa** (e a STAMPA TUTTO) salva in un file PDF le stesse pagine che stamperesti (intervallo, "Tutto tranne", N su 1, poster, colore, luminosità e contrasto), senza mandare nulla alla stampante. Il programma sceglie il nome del file (es. `documento (PDF Reader CP).pdf`) e la cartella; il PDF viene composto alla stessa risoluzione della stampa (300 dpi) e non serve installare driver PDF, `cups-pdf` o altri programmi. Le copie non contano: il file contiene una copia sola.
 - **Copie**: pulsanti - e + accanto al numero. Con piu' di una copia il programma chiede conferma ("Sicuro di voler stampare N copie del file?", oppure "...dei file aperti?" con STAMPA TUTTO).
 - **Fluidita'**: i PDF restano aperti in memoria; durante ridimensionamento e zoom la pagina non viene ridisegnata a ogni passo (si affina appena ti fermi); nell'anteprima di stampa il cursore chiaro/scuro e la scelta del colore non ricompongono il foglio.
 - **Strumenti** (accanto alle icone di stampa): **Seleziona testo** (T) e **Sposta la pagina con il mouse** (H, trascinando la pagina).

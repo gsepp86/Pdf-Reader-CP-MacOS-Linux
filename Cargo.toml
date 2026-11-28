@@ -1,6 +1,6 @@
 [package]
 name = "pdf-reader-cp"
-version = "3.4.0"
+version = "3.5.0"
 edition = "2021"
 description = "PDF Reader CP - lettore PDF opensource con stampa rapida"
 
@@ -16,6 +16,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "5"
 printers = "2"
+flate2 = "1" # compressione delle immagini nel PDF salvato dalla finestra Stampa
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Printing"] }

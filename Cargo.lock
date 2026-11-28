@@ -2521,10 +2521,11 @@ checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "pdf-reader-cp"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "dirs",
  "eframe",
+ "flate2",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
