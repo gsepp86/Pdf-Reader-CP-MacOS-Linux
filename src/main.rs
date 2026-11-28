@@ -657,7 +657,7 @@ struct Doc { id: u64, pdf: PdfDocument<'static>, path: PathBuf, name: String, si
 #[derive(PartialEq, Clone, Copy)]
 enum Tab { Home, Doc(usize) }
 type PvKey = (u64, ColorMode, i32, i32); // versione del foglio + colore + chiaro/scuro + contrasto
-type RawKey = (usize, usize, PageSel, String, String, u32, bool, ScaleMode, u32, bool, bool, (i32, i32), (bool, (u32, u32), f32));
+type RawKey = (usize, usize, PageSel, (String, String), u32, bool, ScaleMode, u32, bool, bool, (i32, i32), (bool, (u32, u32), f32));
 /// Carattere del testo di una pagina: unicode + riquadro [sinistra, basso, destra, alto] in punti PDF.
 struct TCh { c: char, r: [f32; 4] }
 /// Selezione di testo: documento, pagina, indice del primo e dell'ultimo carattere.
@@ -1372,7 +1372,7 @@ impl App {
         let prev = self.prev.min(sheets.saturating_sub(1));
         // anteprima: il foglio si ricompone solo se cambiano pagine/scala/carta; colore e chiaro/scuro si applicano al volo
         let d0 = &self.draft;
-        let rk: RawKey = (di, prev, d0.sel, d0.custom.clone(), d0.except.clone(), d0.nup, d0.border, d0.scale, d0.pct, d0.rotate, d0.center, (self.paper.0 as i32, self.paper.1 as i32), (d0.poster, (d0.poster_cols, d0.poster_rows), d0.poster_ov));
+        let rk: RawKey = (di, prev, d0.sel, (d0.custom.clone(), d0.except.clone()), d0.nup, d0.border, d0.scale, d0.pct, d0.rotate, d0.center, (self.paper.0 as i32, self.paper.1 as i32), (d0.poster, (d0.poster_cols, d0.poster_rows), d0.poster_ov));
         if self.pv_raw.as_ref().map(|r| &r.0) != Some(&rk) {
             self.pv_gen += 1;
             self.pv_raw = pages.chunks(nup).nth(prev / per)
