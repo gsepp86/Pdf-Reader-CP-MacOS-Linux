@@ -237,10 +237,17 @@ fn outline(dst: &mut [u8], dw: usize, dh: usize, x: i32, y: i32, w: usize, h: us
     for j in 0..h as i32 { px(x, y + j); px(x + w as i32 - 1, y + j); }
 }
 
+/// Dove finisce ogni pagina sul foglio (punti, origine in alto a sinistra, prima della
+/// rotazione del foglio): serve al livello di testo del PDF salvato.
+#[derive(Default)]
+struct Layout { rot: bool, sw: f32, sh: f32, places: Vec<Place> }
+struct Place { di: usize, page: usize, s: f32, x: f32, y: f32 }
+
 /// Compone UN foglio (1, 2, 4, 6, 9 o 16 pagine) pescando le pagine anche da file diversi:
 /// `items` = (indice del documento in `docs`, pagina). Serve alla stampa a gruppo, dove la
 /// pagina 1 di un file e la pagina 3 di un altro finiscono sullo stesso foglio (es. 2 su 1).
-fn compose_group(docs: &[Doc], items: &[(usize, usize)], pap: (f32, f32), st: &Settings, ppp: f32, apply_tone: bool) -> Option<(usize, usize, Vec<u8>)> {
+/// Con `lay` si ottengono anche le posizioni delle pagine sul foglio (per il testo del PDF).
+fn compose_group(docs: &[Doc], items: &[(usize, usize)], pap: (f32, f32), st: &Settings, ppp: f32, apply_tone: bool, mut lay: Option<&mut Layout>) -> Option<(usize, usize, Vec<u8>)> {
     let n = st.nup.max(1) as usize;
     let (fd, fp) = *items.first()?;
     let (pw0, ph0) = *docs.get(fd)?.sizes.get(fp)?;
@@ -252,6 +259,7 @@ fn compose_group(docs: &[Doc], items: &[(usize, usize)], pap: (f32, f32), st: &S
     let (mx, mn) = (pap.0.max(pap.1), pap.0.min(pap.1));
     let (sw, sh) = if sheet_land { (mx, mn) } else { (mn, mx) };
     let rot = sheet_land != (pap.0 > pap.1);
+    if let Some(l) = lay.as_deref_mut() { l.rot = rot; l.sw = sw; l.sh = sh; }
     let (bw, bh) = (((sw * ppp) as usize).max(1), ((sh * ppp) as usize).max(1));
     let mut buf = vec![255u8; bw * bh * 4];
     let (cw, ch) = (sw / cols as f32, sh / rows as f32);
@@ -265,6 +273,7 @@ fn compose_group(docs: &[Doc], items: &[(usize, usize)], pap: (f32, f32), st: &S
         let (w, h) = (pw * s, ph * s);
         let (cx, cy) = ((i % cols) as f32 * cw + m, (i / cols) as f32 * ch + m);
         let (x, y) = if st.center || n > 1 { (cx + (aw - w) / 2.0, cy + (ah - h) / 2.0) } else { (cx, cy) };
+        if let Some(l) = lay.as_deref_mut() { l.places.push(Place { di, page: p, s, x, y }); }
         let (iw, ih, data) = render(&d.pdf, p, ((w * ppp) as i32).max(8))?;
         let (xi, yi) = ((x * ppp) as i32, (y * ppp) as i32);
         blit(&mut buf, bw, bh, &data, iw, ih, xi, yi);
@@ -281,7 +290,29 @@ fn compose_group(docs: &[Doc], items: &[(usize, usize)], pap: (f32, f32), st: &S
 /// Compone UN foglio da un solo documento (stampa normale e anteprima).
 fn compose(_pdfium: &Pdfium, d: &Doc, pages: &[usize], pap: (f32, f32), st: &Settings, ppp: f32, apply_tone: bool) -> Option<(usize, usize, Vec<u8>)> {
     let items: Vec<(usize, usize)> = pages.iter().map(|&p| (0usize, p)).collect();
-    compose_group(std::slice::from_ref(d), &items, pap, st, ppp, apply_tone)
+    compose_group(std::slice::from_ref(d), &items, pap, st, ppp, apply_tone, None)
+}
+
+/// Livello di testo invisibile di un foglio: i caratteri della pagina nella posizione in cui
+/// si vedono nell'immagine stampata (stessa scala, stesso centraggio, stessa rotazione del
+/// foglio), cosi' nel PDF salvato il testo si seleziona e si cerca.
+fn sheet_glyphs(d: &Doc, lay: &Layout) -> Vec<pdfsave::Glyph> {
+    let mut v = Vec::new();
+    for pl in &lay.places {
+        let Some(&(pw, ph)) = d.sizes.get(pl.page) else { continue };
+        if pw <= 0.0 || ph <= 0.0 { continue; }
+        for c in load_chars(&d.pdf, pl.page) {
+            let (l, b, r, t) = (c.r[0], c.r[1], c.r[2], c.r[3]);
+            if r - l <= 0.01 || t - b <= 0.01 { continue; }
+            let Some(ch) = pdfsave::winansi(c.c) else { continue };
+            let bx = pl.x + l * pl.s;              // punti dal bordo sinistro del foglio
+            let by = pl.y + (ph - b) * pl.s;       // punti dall'alto, come nell'immagine
+            let size = (t - b) * pl.s;
+            let (x, y) = if lay.rot { (lay.sh - by, lay.sw - bx) } else { (bx, lay.sh - by) };
+            v.push(pdfsave::Glyph { x, y, size, rot: lay.rot, ch });
+        }
+    }
+    v
 }
 
 /// Rettangolo pieno: segni di taglio e numerazione dei fogli del poster.
@@ -1002,7 +1033,7 @@ impl App {
                     .collect();
                 if items.is_empty() { g.pos += 1; return Ok(true); }
                 #[allow(unused_mut)] // `b` serve mutabile solo su Windows (RGBA -> BGRA)
-                let (w, h, mut b) = compose_group(&self.docs, &items, (aw, ah), &g.st, 300.0 / 72.0, true)
+                let (w, h, mut b) = compose_group(&self.docs, &items, (aw, ah), &g.st, 300.0 / 72.0, true, None)
                     .ok_or(t("Rendering della pagina non riuscito", "Page rendering failed"))?;
                 #[cfg(windows)]
                 for q in b.chunks_exact_mut(4) { q.swap(0, 2); }
@@ -1157,18 +1188,23 @@ impl App {
         let Some(di) = self.docs.iter().position(|d| d.id == id) else { self.finish_pdf(p); return };
         let ppp = 300.0 / 72.0; // come la stampa: 300 dpi
         let (aw, ah) = p.area;
+        // con il poster i fogli sono ritagli di una pagina ingrandita: il livello di testo
+        // resta solo nella composizione normale (per il poster il PDF e' come la stampa)
+        let mut lay = Layout::default();
         let made = if p.st.poster {
             let (cols, _rows) = p.st.poster_grid();
             compose_poster(&self.docs[di], pages[0], (aw, ah), &p.st, ppp, true, tile % cols, tile / cols)
         } else {
-            compose(&self.pdfium, &self.docs[di], &pages, (aw, ah), &p.st, ppp, true)
+            let items: Vec<(usize, usize)> = pages.iter().map(|&pg| (0usize, pg)).collect();
+            compose_group(std::slice::from_ref(&self.docs[di]), &items, (aw, ah), &p.st, ppp, true, Some(&mut lay))
         };
         let Some((w, h, b)) = made else {
             err(t("Rendering della pagina non riuscito", "Page rendering failed"));
             return;
         };
+        let text = if p.st.poster { Vec::new() } else { sheet_glyphs(&self.docs[di], &lay) };
         let data = pdfsave::encode(&b, w, h);
-        p.out.push(pdfsave::Sheet { w, h, wpt: w as f32 / ppp, hpt: h as f32 / ppp, data });
+        p.out.push(pdfsave::Sheet { w, h, wpt: w as f32 / ppp, hpt: h as f32 / ppp, data, text });
         p.done += 1;
         p.pos += 1;
         if p.pos < p.total { self.pdftask = Some(p); ctx.request_repaint(); return; }

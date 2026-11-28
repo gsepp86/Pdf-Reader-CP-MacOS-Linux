@@ -1,6 +1,6 @@
 ; Inno Setup 6 - https://jrsoftware.org/isinfo.php
 #define AppName "PDF Reader CP"
-#define AppVer "3.5"
+#define AppVer "3.6"
 #define Exe "PDFReaderCP.exe"
 
 [Setup]

@@ -1,6 +1,6 @@
 # PDF Reader CP per macOS e Linux
 
-Port della versione Windows 3.5: stesso programma (egui + PDFium), stesso look, con stampa
+Port della versione Windows 3.6: stesso programma (egui + PDFium), stesso look, con stampa
 funzionante su macOS e Linux.
 
 ## Cosa cambia rispetto a Windows
@@ -29,7 +29,10 @@ Il tasto **Salva in PDF…** accanto a **Stampa** scrive le stesse pagine in un 
 di mandarle alla stampante: la composizione (intervallo, "Tutto tranne", N su 1, poster,
 colore e chiaro/scuro) e' quella dell'anteprima e la risoluzione e' 300 dpi, come il lavoro
 inviato a CUPS. La conversione la fa il programma stesso: non servono `cups-pdf`, un driver
-PDF o strumenti esterni come `img2pdf`.
+PDF o strumenti esterni come `img2pdf`. Sopra ogni immagine c'e' un livello di testo
+invisibile con i caratteri di PDFium nella posizione originale, quindi il testo nel file
+salvato si seleziona, si copia e si cerca come in un PDF normale (con la stampa poster il
+livello di testo non viene scritto).
 
 La finestra **Info** mostra la versione e il pulsante **Cerca la versione piu' recente**
 (release su GitHub), con il link alla pagina quando ce n'e' una nuova.
@@ -59,10 +62,10 @@ finestra lo dice all'inizio del lavoro invece di fallire in silenzio.
 
 Lo script scarica PDFium da `bblanchon/pdfium-binaries`, compila in release e crea:
 
-- Linux (glibc): `dist/PDFReaderCP_3.5_amd64.deb`, `dist/PDFReaderCP-3.5-linux-x64.tar.gz`
-  e `dist/PDFReaderCP-3.5-x86_64.pkg.tar.zst` (Arch)
-- Linux (musl): `dist/PDFReaderCP_3.5_amd64.apk` (Alpine), compilato con `pdfium-linux-musl-x64`
-- macOS: `dist/PDFReaderCP-3.5-macos-universal.dmg` (installer), `dist/PDFReaderCP-3.5-macos-universal.pkg` (installer) e `dist/PDFReaderCP-3.5-macos-universal.zip` (app da scompattare)
+- Linux (glibc): `dist/PDFReaderCP_3.6_amd64.deb`, `dist/PDFReaderCP-3.6-linux-x64.tar.gz`
+  e `dist/PDFReaderCP-3.6-x86_64.pkg.tar.zst` (Arch)
+- Linux (musl): `dist/PDFReaderCP_3.6_amd64.apk` (Alpine), compilato con `pdfium-linux-musl-x64`
+- macOS: `dist/PDFReaderCP-3.6-macos-universal.dmg` (installer), `dist/PDFReaderCP-3.6-macos-universal.pkg` (installer) e `dist/PDFReaderCP-3.6-macos-universal.zip` (app da scompattare)
 
 Dipendenze per compilare su Linux:
 
@@ -77,10 +80,10 @@ sui sistemi con CUPS.
 
 ## Installare
 
-**macOS (.dmg)** — apri `PDFReaderCP-3.5-macos-universal.dmg` e trascina `PDFReaderCP`
+**macOS (.dmg)** — apri `PDFReaderCP-3.6-macos-universal.dmg` e trascina `PDFReaderCP`
 nel collegamento *Applications* (Applicazioni); poi espelli l'immagine.
 
-**macOS (.pkg)** — doppio clic su `PDFReaderCP-3.5-macos-universal.pkg` e segui
+**macOS (.pkg)** — doppio clic su `PDFReaderCP-3.6-macos-universal.pkg` e segui
 l'installazione: l'app finisce in *Applicazioni*.
 
 **macOS (.zip)** — in alternativa, scompatta lo zip e sposta `PDFReaderCP.app` in *Applicazioni*.
@@ -92,7 +95,7 @@ destro sull'app > *Apri*, oppure esegui
 **Linux (.deb)**
 
 ```bash
-sudo dpkg -i PDFReaderCP_3.5_amd64.deb
+sudo dpkg -i PDFReaderCP_3.6_amd64.deb
 sudo apt -f install   # solo se mancano dipendenze
 ```
 
@@ -102,13 +105,13 @@ nella stessa cartella.
 **Arch Linux (.pkg.tar.zst)**
 
 ```bash
-sudo pacman -U PDFReaderCP_3.5_x86_64.pkg.tar.zst
+sudo pacman -U PDFReaderCP_3.6_x86_64.pkg.tar.zst
 ```
 
 **Alpine Linux (.apk)** — pacchetto compilato contro musl:
 
 ```bash
-sudo apk add --allow-untrusted ./PDFReaderCP_3.5_amd64.apk
+sudo apk add --allow-untrusted ./PDFReaderCP_3.6_amd64.apk
 ```
 
 Il `.apk` e' senza firma (non c'e' una chiave Alpine pubblicata): `--allow-untrusted` serve
