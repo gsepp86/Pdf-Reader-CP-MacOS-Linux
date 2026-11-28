@@ -1,6 +1,6 @@
 # PDF Reader CP per macOS e Linux
 
-Port della versione Windows 3.6: stesso programma (egui + PDFium), stesso look, con stampa
+Port della versione Windows 3.7: stesso programma (egui + PDFium), stesso look, con stampa
 funzionante su macOS e Linux.
 
 ## Cosa cambia rispetto a Windows
@@ -49,7 +49,7 @@ finestra lo dice all'inizio del lavoro invece di fallire in silenzio.
 
 ## Requisiti
 
-- **macOS 10.13+** (binario universale arm64 + x86_64)
+- **macOS 10.13+** (binario universale arm64 + x86_64), verificato su macOS 12 Monterey
 - **Linux x86_64 / arm64**, glibc 2.35+ (Ubuntu 22.04 o successiva), CUPS (`cups-client`),
   OpenGL e librerie X11/Wayland di sistema
 
@@ -62,10 +62,10 @@ finestra lo dice all'inizio del lavoro invece di fallire in silenzio.
 
 Lo script scarica PDFium da `bblanchon/pdfium-binaries`, compila in release e crea:
 
-- Linux (glibc): `dist/PDFReaderCP_3.6_amd64.deb`, `dist/PDFReaderCP-3.6-linux-x64.tar.gz`
-  e `dist/PDFReaderCP-3.6-x86_64.pkg.tar.zst` (Arch)
-- Linux (musl): `dist/PDFReaderCP_3.6_amd64.apk` (Alpine), compilato con `pdfium-linux-musl-x64`
-- macOS: `dist/PDFReaderCP-3.6-macos-universal.dmg` (installer), `dist/PDFReaderCP-3.6-macos-universal.pkg` (installer) e `dist/PDFReaderCP-3.6-macos-universal.zip` (app da scompattare)
+- Linux (glibc): `dist/PDFReaderCP_3.7_amd64.deb`, `dist/PDFReaderCP-3.7-linux-x64.tar.gz`
+  e `dist/PDFReaderCP-3.7-x86_64.pkg.tar.zst` (Arch)
+- Linux (musl): `dist/PDFReaderCP_3.7_amd64.apk` (Alpine), compilato con `pdfium-linux-musl-x64`
+- macOS: `dist/PDFReaderCP-3.7-macos-universal.dmg` (installer), `dist/PDFReaderCP-3.7-macos-universal.pkg` (installer) e `dist/PDFReaderCP-3.7-macos-universal.zip` (app da scompattare)
 
 Dipendenze per compilare su Linux:
 
@@ -80,22 +80,41 @@ sui sistemi con CUPS.
 
 ## Installare
 
-**macOS (.dmg)** — apri `PDFReaderCP-3.6-macos-universal.dmg` e trascina `PDFReaderCP`
-nel collegamento *Applications* (Applicazioni); poi espelli l'immagine.
+**macOS (Intel e Apple Silicon, macOS 10.13 o successivo, Monterey compresa)** — in tutti
+i modi l'app finisce in *Applicazioni*.
 
-**macOS (.pkg)** — doppio clic su `PDFReaderCP-3.6-macos-universal.pkg` e segui
-l'installazione: l'app finisce in *Applicazioni*.
+**1. `.pkg` (consigliato)** — doppio clic su `PDFReaderCP-3.7-macos-universal.pkg` e segui
+l'installazione. Il pacchetto installa l'app **e toglie la quarantena**, quindi l'app si
+apre subito. Se macOS blocca il pacchetto stesso (*sviluppatore non identificato*):
+*Impostazioni di Sistema > Privacy e sicurezza > Apri comunque*, una volta sola.
 
-**macOS (.zip)** — in alternativa, scompatta lo zip e sposta `PDFReaderCP.app` in *Applicazioni*.
+**2. `.dmg`** — apri `PDFReaderCP-3.7-macos-universal.dmg` e trascina `PDFReaderCP` nel
+collegamento *Applications* (Applicazioni); poi espelli l'immagine. Al primo avvio:
 
-Gli installer sono firmati solo ad-hoc (nessun certificato Apple): al primo avvio fai clic
-destro sull'app > *Apri*, oppure esegui
-`xattr -dr com.apple.quarantine /Applications/PDFReaderCP.app`.
+- **macOS 12 Monterey e precedenti**: clic destro sull'app > **Apri** > **Apri**.
+- **macOS 13 o successivi**: doppio clic, poi *Impostazioni di Sistema > Privacy e
+  sicurezza* > **Apri comunque**.
+- Da Terminale (macOS 12): `xattr -dr com.apple.quarantine /Applications/PDFReaderCP.app`
+
+**3. `.zip` senza nessun avviso** — la quarantena la mette il browser, non il Terminale:
+
+```bash
+curl -L -o /tmp/pcrp.zip \
+  https://github.com/gsepp86/Pdf-Reader-CP-MacOS-Linux/releases/latest/download/PDFReaderCP-3.7-macos-universal.zip
+unzip -q /tmp/pcrp.zip -d /Applications
+```
+
+### Perche' compare "Apple non puo' verificare se contiene malware"
+
+Non e' un errore del programma ne' un problema di macOS 12: l'avviso lo mostra macOS per
+ogni app scaricata da internet che non sia firmata con un certificato **Developer ID**
+Apple e notarizzata. L'app e' firmata ad-hoc (obbligatorio sui Mac Apple Silicon) e
+funziona; i tre modi qui sopra servono a superare quell'avviso.
 
 **Linux (.deb)**
 
 ```bash
-sudo dpkg -i PDFReaderCP_3.6_amd64.deb
+sudo dpkg -i PDFReaderCP_3.7_amd64.deb
 sudo apt -f install   # solo se mancano dipendenze
 ```
 
@@ -105,13 +124,13 @@ nella stessa cartella.
 **Arch Linux (.pkg.tar.zst)**
 
 ```bash
-sudo pacman -U PDFReaderCP_3.6_x86_64.pkg.tar.zst
+sudo pacman -U PDFReaderCP_3.7_x86_64.pkg.tar.zst
 ```
 
 **Alpine Linux (.apk)** — pacchetto compilato contro musl:
 
 ```bash
-sudo apk add --allow-untrusted ./PDFReaderCP_3.6_amd64.apk
+sudo apk add --allow-untrusted ./PDFReaderCP_3.7_amd64.apk
 ```
 
 Il `.apk` e' senza firma (non c'e' una chiave Alpine pubblicata): `--allow-untrusted` serve
@@ -136,18 +155,32 @@ Sono state evitate le assunzioni tipiche di Windows, che su Linux si rompono:
 
 ## Firma e notarizzazione (opzionale)
 
-Per distribuire su macOS senza il passaggio *clic destro > Apri* servono un certificato
-*Developer ID Application*, `codesign --options runtime` e `notarytool`. In quel caso
-sostituisci la firma ad-hoc in `build-unix.sh` e aggiungi i segreti al workflow.
+Per togliere del tutto l'avviso di Gatekeeper servono un account **Apple Developer** a
+pagamento, il certificato *Developer ID Application* e la notarizzazione con `notarytool`
+(macOS 10.15+):
+
+```bash
+export MACOS_SIGN_IDENTITY="Developer ID Application: Nome Cognome (TEAMID)"
+xcrun notarytool store-credentials PDFReaderCP \
+  --apple-id utente@example.com --team-id TEAMID --password parola-app
+./build-unix.sh --universal        # firma, notarizza e applica il biglietto
+```
+
+Con `MACOS_SIGN_IDENTITY` impostata la firma usa `--options runtime` e un timestamp
+(serve alla notarizzazione); con `MACOS_NOTARY_PROFILE` (il nome dato a
+`store-credentials`) lo zip viene notarizzato e il biglietto applicato all'app con
+`stapler` prima di creare DMG e PKG. Senza queste variabili resta la firma ad-hoc, che
+funziona ma richiede uno dei tre sblocchi descritti sopra.
 
 ## Release automatica
 
-`.github/workflows/release-unix.yml` (separato dal workflow Windows `blank.yml`):
+`.github/workflows/rust.yml` (macOS e Linux; l'installer Windows ha il suo workflow):
 
-- trigger: tag `v*` oppure avvio manuale (*Run workflow*);
+- trigger: push su `main`, su un ramo `release/v*` o un tag `v*`;
 - job **Linux x86_64** su `ubuntu-22.04` (glibc compatibile con le distro recenti);
-- job **macOS universale** su `macos-14` (arm64 + x86_64 con `lipo`);
-- artefatti in *Artifacts*; con un tag finiscono anche nella Release.
+- job **Alpine** in un container `alpine:3.20`, per il pacchetto `.apk` (musl);
+- job **macOS universale** su `macos-15` (arm64 + x86_64 con `lipo`);
+- artefatti in *Artifacts*; con `release/v*` o un tag finiscono anche nella Release.
 
 ## Note
 

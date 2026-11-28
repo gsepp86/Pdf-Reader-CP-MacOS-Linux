@@ -127,6 +127,9 @@ jobs:
           lipo -archs "$APP/Contents/MacOS/PDFReaderCP"
           lipo -archs "$APP/Contents/MacOS/libpdfium.dylib"
           plutil -lint "$APP/Contents/Info.plist"
+          # la firma (ad-hoc o Developer ID) deve essere valida, altrimenti macOS
+          # dice che l'app e' danneggiata invece del normale avviso di Gatekeeper
+          codesign --verify --strict --verbose=2 "$APP"
           test -n "$(ls dist/*.zip 2>/dev/null)" || { echo "manca lo zip del bundle"; exit 1; }
           # installer: DMG (trascina in Applicazioni) e PKG (doppio clic)
           test -n "$(ls dist/*.dmg 2>/dev/null)" || { echo "manca il dmg"; ls -l dist; exit 1; }
@@ -147,6 +150,14 @@ jobs:
             test "$(stat -f%z "$(ls dist/*.pkg | head -1)")" -gt 3000000 || { echo "pkg sospetto (troppo piccolo)"; exit 1; }
             echo "payload non elencabile, dimensione pkg plausibile"
           fi
+          # e deve avere il postinstall che toglie la quarantena (senza certificato
+          # Apple e' quello che permette di aprire l'app al primo avvio)
+          PXP="$(mktemp -d)"
+          pkgutil --expand dist/*.pkg "$PXP/pkg"
+          test -f "$PXP/pkg/Scripts/postinstall" || { rm -rf "$PXP"; echo "postinstall assente nel pkg"; exit 1; }
+          grep -q 'com.apple.quarantine' "$PXP/pkg/Scripts/postinstall" || { rm -rf "$PXP"; echo "il postinstall non toglie la quarantena"; exit 1; }
+          rm -rf "$PXP"
+          echo "postinstall del pkg: ok"
           ls -l dist
 
       - uses: actions/upload-artifact@v4

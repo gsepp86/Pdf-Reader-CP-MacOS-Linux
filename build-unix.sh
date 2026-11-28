@@ -62,6 +62,24 @@ esac
 
 mkdir -p dist vendor
 
+# Firma del bundle macOS.
+# Senza certificato Apple la firma e' ad-hoc: e' obbligatoria sui Mac Apple Silicon
+# e rende l'app avviabile, ma Gatekeeper mostra lo stesso l'avviso "Apple non puo'
+# verificare..." alla prima apertura di un'app scaricata da internet. L'avviso si
+# toglie solo con la notarizzazione, che richiede un certificato Developer ID: se
+# sono impostate MACOS_SIGN_IDENTITY e MACOS_NOTARY_PROFILE lo script firma con
+# quel certificato e notarizza, altrimenti resta la firma ad-hoc.
+# Le due firme sono separate: la firma "--deep" del solo bundle lascia la dylib di
+# PDFium senza firma valida e macOS dice che l'app e' danneggiata.
+sign_macos_app() {
+  local APP=dist/PDFReaderCP.app ID="${MACOS_SIGN_IDENTITY:--}" ARGS
+  ARGS=(--force --sign "$ID")
+  if [ "$ID" != "-" ]; then ARGS+=(--options runtime --timestamp); fi
+  codesign "${ARGS[@]}" "$APP/Contents/MacOS/libpdfium.dylib"
+  codesign "${ARGS[@]}" "$APP"
+  codesign --verify --strict --verbose=2 "$APP"
+}
+
 # Installer macOS: DMG (si apre, si trascina l'app in Applicazioni) e PKG (doppio clic).
 make_dmg() {
   local APP=dist/PDFReaderCP.app DMG="dist/PDFReaderCP-$VERSION-$TAG.dmg" STAGE=dist/dmg-stage
@@ -71,17 +89,25 @@ make_dmg() {
   cp -R "$APP" "$STAGE/"
   ln -s /Applications "$STAGE/Applications"
   cat > "$STAGE/LEGGIMI.txt" <<EOF
-PDF Reader CP $VERSION (macOS 10.13 o successivo, Intel e Apple Silicon)
+PDF Reader CP $VERSION - macOS 10.13 o successivo (Intel e Apple Silicon)
 
 INSTALLAZIONE
 1. Trascina PDFReaderCP nella cartella Applicazioni.
-2. Al primo avvio fai clic destro sull'app > Apri (l'app e' firmata solo ad-hoc,
-   senza certificato Apple), poi conferma Apri.
+2. Apri l'app. Se macOS dice che "Apple non puo' verificare se contiene malware"
+   e' normale: il programma non ha un certificato Apple a pagamento.
+     - macOS 12 Monterey e precedenti: clic destro sull'app > Apri > Apri.
+     - macOS 13 o successivi: Impostazioni di Sistema > Privacy e sicurezza >
+       "Apri comunque".
+   Con macOS 12 funziona anche, dal Terminale:
+     xattr -dr com.apple.quarantine /Applications/PDFReaderCP.app
 
-In alternativa, da Terminale:
-   xattr -dr com.apple.quarantine /Applications/PDFReaderCP.app
+SENZA NESSUN AVVISO (consigliato)
+Il download dal browser mette il file in "quarantena", un download da Terminale no:
+     curl -L -o /tmp/pcrp.zip \\
+       https://github.com/gsepp86/Pdf-Reader-CP-MacOS-Linux/releases/latest/download/PDFReaderCP-$VERSION-$TAG.zip
+     unzip -q /tmp/pcrp.zip -d /Applications
 
-Se usi il pacchetto .pkg basta il doppio clic: installa l'app in Applicazioni.
+Il file .pkg fa tutto da solo: installa l'app e toglie la quarantena.
 EOF
   hdiutil create -volname "PDF Reader CP $VERSION" -srcfolder "$STAGE" -format UDZO -ov "$DMG"
   rm -rf "$STAGE"
@@ -90,23 +116,27 @@ EOF
 
 make_pkg() {
   local APP=dist/PDFReaderCP.app PKG="dist/PDFReaderCP-$VERSION-$TAG.pkg"
-  rm -f "$PKG"
-  if command -v productbuild >/dev/null 2>&1; then
-    # il pacchetto installa il bundle direttamente in /Applications
-    productbuild --component "$APP" /Applications "$PKG"
-    echo "Creato $PKG"
-    return 0
-  fi
-  if ! command -v pkgbuild >/dev/null 2>&1; then echo "ne' productbuild ne' pkgbuild disponibili: PKG non creato" >&2; return 1; fi
-  local PKGROOT=dist/pkg-root
-  rm -rf "$PKGROOT"
-  mkdir -p "$PKGROOT/Applications"
+  local PKGROOT=dist/pkg-root SCRIPTS=dist/pkg-scripts
+  if ! command -v pkgbuild >/dev/null 2>&1; then echo "pkgbuild non disponibile: PKG non creato" >&2; return 1; fi
+  rm -rf "$PKG" "$PKGROOT" "$SCRIPTS"
+  mkdir -p "$PKGROOT/Applications" "$SCRIPTS"
   cp -R "$APP" "$PKGROOT/Applications/"
   # i file installati devono appartenere a root:wheel, non all'utente del runner
   if command -v sudo >/dev/null 2>&1; then sudo -n chown -R root:wheel "$PKGROOT" 2>/dev/null || true; fi
+  # postinstall: togliere la quarantena dall'app appena installata. L'avviso di
+  # Gatekeeper ("Apple non puo' verificare...") dipende da quell'attributo, quindi
+  # senza certificato Apple questo e' l'unico modo per aprire l'app al primo colpo.
+  cat > "$SCRIPTS/postinstall" <<'EOF'
+#!/bin/sh
+APP=/Applications/PDFReaderCP.app
+/usr/bin/xattr -dr com.apple.quarantine "$APP" 2>/dev/null
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" 2>/dev/null
+exit 0
+EOF
+  chmod +x "$SCRIPTS/postinstall"
   pkgbuild --root "$PKGROOT" --identifier com.peppecp.pdfreadercp --version "$VERSION" \
-    --install-location / "$PKG"
-  rm -rf "$PKGROOT"
+    --install-location / --scripts "$SCRIPTS" "$PKG"
+  rm -rf "$PKGROOT" "$SCRIPTS"
   echo "Creato $PKG"
 }
 
@@ -302,12 +332,19 @@ if [ "$OS" = Darwin ]; then
     rm -rf "$ICONSET"
   fi
 
-  # firma ad-hoc: senza certificato Apple il primo avvio va sbloccato (vedi README-UNIX.md)
-  codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+  sign_macos_app
 
   ZIP="dist/PDFReaderCP-$VERSION-$TAG.zip"
   rm -f "$ZIP"
   ditto -c -k --keepParent "$APP" "$ZIP"
+  # la notarizzazione si fa sullo zip e il biglietto va applicato all'app: dopo lo
+  # staple lo zip va rifatto, altrimenti l'app scaricata non ha il biglietto
+  if [ -n "${MACOS_NOTARY_PROFILE:-}" ]; then
+    xcrun notarytool submit "$ZIP" --keychain-profile "$MACOS_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$APP"
+    rm -f "$ZIP"
+    ditto -c -k --keepParent "$APP" "$ZIP"
+  fi
   echo "Creato $ZIP"
 
   # Installer (solo nella build completa; con --app si ottiene solo app e zip)
