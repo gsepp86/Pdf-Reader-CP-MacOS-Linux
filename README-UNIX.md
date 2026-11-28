@@ -34,6 +34,12 @@ invisibile con i caratteri di PDFium nella posizione originale, quindi il testo 
 salvato si seleziona, si copia e si cerca come in un PDF normale (con la stampa poster il
 livello di testo non viene scritto).
 
+Con l'opzione **Testo selezionabile** attiva (predefinita, 1 pagina per foglio e senza
+poster) il PDF viene invece scritto in **vettoriale**: le pagine originali vengono copiate
+con `copy_page_range_from_document` di PDFium, quindi testo, font e immagini restano quelli
+del file di partenza, senza rasterizzare niente, e il PDF e' molto piu' leggero. Togliendo
+la spunta si torna al PDF immagine a 300 dpi con il livello di testo invisibile.
+
 La finestra **Info** mostra la versione e il pulsante **Cerca la versione piu' recente**
 (release su GitHub), con il link alla pagina quando ce n'e' una nuova.
 
@@ -46,6 +52,18 @@ per il lavoro inviato e vengono ricordate per quella stampante. Nessun comando d
 CUPS resta il servizio di stampa del sistema (e' cosi' su Linux e su macOS): il programma
 non lo evita, ma non richiede piu' di usare il terminale. Se CUPS non e' installato, la
 finestra lo dice all'inizio del lavoro invece di fallire in silenzio.
+
+## Versioni 3.7.0: cosa arriva da Windows
+
+- **Pagine affiancate** (2 per volta, come un libro aperto) con la scelta salvata nelle
+  impostazioni: File > *Pagine affiancate (2 per volta)* oppure Impostazioni > Generale.
+- **Posizione X/Y in millimetri** con *Proporzione personalizzata*: si scrive nei campi X e Y
+  della finestra Stampa o si trascina la pagina nell'anteprima (clic = centra li').
+- **PDF vettoriale**: salvataggio che copia le pagine originali senza rasterizzarle (testo,
+  font e immagini intatti), accanto al PDF immagine a 300 dpi con testo invisibile.
+- **Stampa poster anche con STAMPA A GRUPPO**: ogni pagina scelta viene divisa nei fogli
+  della griglia e le pagine dei vari file vengono impaginate insieme nello stesso lavoro,
+  con sovrapposizione, segni di taglio e numerazione R<riga>C<colonna> come sempre.
 
 ## Requisiti
 

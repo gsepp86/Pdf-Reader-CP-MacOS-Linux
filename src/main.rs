@@ -1,4 +1,4 @@
-// PDF Reader CP 3.1 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Reader CP 3.7.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
 use pdfium_render::prelude::*;
@@ -72,10 +72,10 @@ impl PrintPrefs {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
-struct Settings { lang: Lang, printer: String, copies: u32, collate: bool, sel: PageSel, custom: String, except: String, scale: ScaleMode, pct: u32, rotate: bool, center: bool, nup: u32, border: bool, color: ColorMode, bright: i32, contrast: i32, drv_printer: String, drv_mode: String, background: bool, start_max: bool, start_pan: bool, fit_page: bool, ask_copies: bool, start_mode: StartMode, reset_std: bool, use_driver_defaults: bool, poster: bool, poster_cols: u32, poster_rows: u32, poster_ov: f32, mine: PrintPrefs, tabs_pin: bool, thumbs: bool }
+struct Settings { lang: Lang, printer: String, copies: u32, collate: bool, sel: PageSel, custom: String, except: String, scale: ScaleMode, pct: u32, shift_x: f32, shift_y: f32, rotate: bool, center: bool, nup: u32, border: bool, color: ColorMode, bright: i32, contrast: i32, drv_printer: String, drv_mode: String, background: bool, start_max: bool, start_pan: bool, fit_page: bool, ask_copies: bool, start_mode: StartMode, reset_std: bool, use_driver_defaults: bool, pdf_text: bool, poster: bool, poster_cols: u32, poster_rows: u32, poster_ov: f32, mine: PrintPrefs, tabs_pin: bool, thumbs: bool, facing: bool }
 impl Default for Settings {
     fn default() -> Self {
-        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), except: String::new(), scale: ScaleMode::Fit, pct: 100, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, drv_printer: String::new(), drv_mode: String::new(), background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false }
+        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), except: String::new(), scale: ScaleMode::Fit, pct: 100, shift_x: 0.0, shift_y: 0.0, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, drv_printer: String::new(), drv_mode: String::new(), background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, pdf_text: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false, facing: false }
     }
 }
 impl Settings {
@@ -98,6 +98,7 @@ impl Settings {
         if self.reset_std {
             self.nup = 1; self.sel = PageSel::All; self.custom = "1-".into(); self.except.clear();
             self.scale = ScaleMode::Fit; self.pct = 100; self.collate = true;
+            self.shift_x = 0.0; self.shift_y = 0.0;
         }
     }
 
@@ -272,7 +273,13 @@ fn compose_group(docs: &[Doc], items: &[(usize, usize)], pap: (f32, f32), st: &S
         let s = if n > 1 { fit } else { match st.scale { ScaleMode::Fit => fit, ScaleMode::Actual => 1.0, ScaleMode::Custom => st.pct.clamp(25, 200) as f32 / 100.0 } };
         let (w, h) = (pw * s, ph * s);
         let (cx, cy) = ((i % cols) as f32 * cw + m, (i / cols) as f32 * ch + m);
-        let (x, y) = if st.center || n > 1 { (cx + (aw - w) / 2.0, cy + (ah - h) / 2.0) } else { (cx, cy) };
+        let (mut x, mut y) = if st.center || n > 1 { (cx + (aw - w) / 2.0, cy + (ah - h) / 2.0) } else { (cx, cy) };
+        // Proporzione personalizzata: la pagina si sposta sul foglio di quanto indicato in X/Y
+        // (millimetri), sia scrivendolo nella finestra Stampa sia trascinandola nell'anteprima.
+        if n == 1 && st.scale == ScaleMode::Custom {
+            x += st.shift_x / 25.4 * 72.0;
+            y += st.shift_y / 25.4 * 72.0;
+        }
         if let Some(l) = lay.as_deref_mut() { l.places.push(Place { di, page: p, s, x, y }); }
         let (iw, ih, data) = render(&d.pdf, p, ((w * ppp) as i32).max(8))?;
         let (xi, yi) = ((x * ppp) as i32, (y * ppp) as i32);
@@ -526,11 +533,9 @@ fn latest_release() -> (String, String) {
     else { (format!("Hai gia' la versione piu' recente ({cur})"), page) }
 }
 
-/// Versione mostrata all'utente (3.1): Cargo nel manifest vuole anche il numero di patch,
-/// ma qui si toglie lo zero finale.
+/// Versione mostrata all'utente (3.7.0), la stessa dichiarata in Cargo.toml.
 fn app_version() -> &'static str {
-    let v: &'static str = env!("CARGO_PKG_VERSION");
-    v.strip_suffix(".0").unwrap_or(v)
+    env!("CARGO_PKG_VERSION")
 }
 
 fn version_newer(a: &str, b: &str) -> bool {
@@ -689,7 +694,9 @@ struct Doc { id: u64, pdf: PdfDocument<'static>, path: PathBuf, name: String, si
 #[derive(PartialEq, Clone, Copy)]
 enum Tab { Home, Doc(usize) }
 type PvKey = (u64, ColorMode, i32, i32); // versione del foglio + colore + chiaro/scuro + contrasto
-type RawKey = (usize, usize, PageSel, (String, String), u32, bool, ScaleMode, u32, bool, bool, (i32, i32), (bool, (u32, u32), f32));
+// versione del foglio: (\u2026, poster, spostamento X/Y in decimi di mm). Le tuple con PartialEq
+// arrivano a 12 elementi: poster e spostamento stanno nello stesso campo.
+type RawKey = (usize, usize, PageSel, (String, String), u32, bool, ScaleMode, u32, bool, bool, (i32, i32), (bool, (u32, u32), f32, (i32, i32)));
 /// Carattere del testo di una pagina: unicode + riquadro [sinistra, basso, destra, alto] in punti PDF.
 struct TCh { c: char, r: [f32; 4] }
 /// Selezione di testo: documento, pagina, indice del primo e dell'ultimo carattere.
@@ -713,10 +720,14 @@ struct PdfTask {
     out: Vec<pdfsave::Sheet>, total: usize, done: usize, cancel: bool,
 }
 
+/// Un foglio della stampa a gruppo: le pagine che ci vanno sopra e, con la stampa poster, il
+/// riquadro (`tile`, indice 0..poster_tiles) della pagina ingrandita.
+struct GSheet { items: Vec<(u64, usize)>, tile: usize }
+
 /// Stampa a gruppo: le pagine scelte nei vari file diventano UN solo lavoro, impaginate insieme
 /// (la pagina 1 di un file e la pagina 3 di un altro possono stare sullo stesso foglio 2 su 1).
 struct GroupJob {
-    st: Settings, sheets: Vec<Vec<(u64, usize)>>, order: Vec<usize>, pos: usize, job: Option<spool::Job>,
+    st: Settings, sheets: Vec<GSheet>, order: Vec<usize>, pos: usize, job: Option<spool::Job>,
     area: (f32, f32, f32), last: Option<(usize, usize, usize, Vec<u8>)>, total: usize, done: usize, cancel: bool,
 }
 
@@ -962,6 +973,68 @@ impl App {
         Some(t)
     }
 
+    /// Disegna una pagina nell'area di lettura: immagine, selezione del testo col mouse,
+    /// evidenziazione della ricerca e menu Copia / Seleziona tutto. `centered` = la pagina
+    /// singola viene centrata nella vista (con le pagine affiancate ognuna sta al suo posto).
+    /// Restituisce (pagina senza testo selezionabile, richiesta di copiare il testo).
+    fn page_view(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, i: usize, page: usize, w: f32, h: f32, centered: bool) -> (bool, bool) {
+        let (mut no_text, mut copy_req) = (false, false);
+        let bucket = (((w * ctx.pixels_per_point()) as i32).clamp(800, 3200) + 399) / 400 * 400;
+        let Some(t) = self.get_tex(ctx, i, page, bucket) else { return (false, false) };
+        let (pw, ph) = self.docs[i].sizes[page];
+        let empty: Vec<TCh> = Vec::new();
+        let loaded = self.docs[i].text.contains_key(&page);
+        let chars = self.docs[i].text.get(&page).unwrap_or(&empty);
+        let ptext = self.docs[i].ptext.get(&page);
+        let sel = &mut self.sel;
+        let pan = self.pan;
+        let shit = self.search_hit;
+        let q: Vec<char> = self.search.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect();
+        let img = egui::Image::new(egui::load::SizedTexture::new(t.id(), Vec2::new(w, h))).sense(if pan { egui::Sense::click() } else { egui::Sense::click_and_drag() });
+        let resp = if centered { ui.vertical_centered(|ui| ui.add(img)).inner } else { ui.add(img) };
+        let to_pt = |p: egui::Pos2| ((p.x - resp.rect.min.x) / w * pw, ph - (p.y - resp.rect.min.y) / h * ph);
+        let rect_of = |c: &TCh| egui::Rect::from_min_max(
+            egui::pos2(resp.rect.min.x + c.r[0] / pw * w, resp.rect.min.y + (ph - c.r[3]) / ph * h),
+            egui::pos2(resp.rect.min.x + c.r[2] / pw * w, resp.rect.min.y + (ph - c.r[1]) / ph * h));
+        if resp.hovered() {
+            if pan { ctx.set_cursor_icon(if ui.input(|i| i.pointer.primary_down()) { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab }); }
+            else if !loaded || !chars.is_empty() { ctx.set_cursor_icon(egui::CursorIcon::Text); }
+        }
+        if !pan {
+            if resp.drag_started() {
+                if loaded && chars.is_empty() { no_text = true; }
+                *sel = resp.interact_pointer_pos().and_then(|p| { let (x, y) = to_pt(p); hit(chars, x, y) }).map(|k| Sel { doc: i, page, a: k, b: k });
+            } else if resp.dragged() {
+                if let (Some(p), Some(s)) = (resp.interact_pointer_pos(), sel.as_mut()) {
+                    let (x, y) = to_pt(p);
+                    if let Some(k) = hit(chars, x, y) { s.b = k; }
+                }
+            } else if resp.clicked() { *sel = None; }
+        }
+        // risultati della ricerca (giallo; quello corrente arancione)
+        if let (false, Some(tx)) = (q.is_empty(), ptext) {
+            let cur_hit = shit.filter(|(p, _)| *p == page).map(|(_, st)| st);
+            for st in find_all(tx, &q) {
+                let col = if Some(st) == cur_hit { Color32::from_rgba_unmultiplied(255, 140, 0, 150) } else { Color32::from_rgba_unmultiplied(255, 214, 0, 110) };
+                for c in chars.iter().skip(st).take(q.len()) { if c.r[2] - c.r[0] >= 0.01 { ui.painter().rect_filled(rect_of(c), 0.0, col); } }
+            }
+        }
+        // testo selezionato
+        if let Some(s) = sel.as_ref() {
+            let (lo, hi) = (s.a.min(s.b), s.a.max(s.b));
+            for c in chars.iter().skip(lo).take(hi + 1 - lo) { if c.r[2] - c.r[0] >= 0.01 { ui.painter().rect_filled(rect_of(c), 0.0, Color32::from_rgba_unmultiplied(51, 144, 255, 90)); } }
+        }
+        resp.context_menu(|ui| {
+            if ui.button(lang::t("Copia", "Copy")).clicked() { copy_req = true; ui.close_menu(); }
+            if ui.button(lang::t("Seleziona tutto", "Select all")).clicked() {
+                let mut it = chars.iter().enumerate().filter(|(_, c)| c.r[2] - c.r[0] > 0.01 && c.r[3] - c.r[1] > 0.01).map(|(k, _)| k);
+                if let Some(a) = it.next() { let b = it.last().unwrap_or(a); *sel = Some(Sel { doc: i, page, a, b }); }
+                ui.close_menu();
+            }
+        });
+        (no_text, copy_req)
+    }
+
     /// Allinea le scelte della finestra di stampa alle preferenze attuali del driver della stampante
     /// scelta (es. stampante impostata in bianco e nero -> "Bianco e nero" gia' selezionato).
     /// Si esegue quando cambia la stampante, non a ogni fotogramma: le scelte fatte a mano restano.
@@ -978,15 +1051,22 @@ impl App {
     }
 
     /// Prepara la stampa a gruppo: `items` sono (id scheda, pagina) nell'ordine voluto. Le pagine
-    /// dei vari file vengono impaginate insieme (N su 1) in UN solo lavoro di stampa.
+    /// dei vari file vengono impaginate insieme (N su 1) in UN solo lavoro di stampa; con la
+    /// stampa poster ognuna viene divisa nei fogli della griglia e resta nello stesso lavoro.
     fn print_group(&mut self, items: Vec<(u64, usize)>) {
         if self.task.is_some() || self.gjob.is_some() || self.pdftask.is_some() { self.toast(t("Stampa gia' in corso", "Printing already in progress").into()); return; }
         if self.st.printer.is_empty() { err(t("Nessuna stampante selezionata", "No printer selected")); return; }
-        if self.st.poster { self.toast(t("La stampa poster non si combina con la stampa a gruppo", "Poster printing cannot be combined with group printing").into()); return; }
         if items.is_empty() { self.toast(t("Nessuna pagina selezionata per il gruppo", "No pages selected for the group").into()); return; }
         let st = self.st.clone();
         let nup = st.nup.max(1) as usize;
-        let sheets: Vec<Vec<(u64, usize)>> = items.chunks(nup).map(|c| c.to_vec()).collect();
+        // Con la stampa poster ogni pagina scelta viene ingrandita e divisa nei fogli della griglia:
+        // le pagine dei vari file restano impaginate insieme, ognuna sui suoi riquadri.
+        let sheets: Vec<GSheet> = if st.poster {
+            let per = st.poster_tiles();
+            items.iter().flat_map(|&(id, p)| (0..per).map(move |tile| GSheet { items: vec![(id, p)], tile })).collect()
+        } else {
+            items.chunks(nup).map(|c| GSheet { items: c.to_vec(), tile: 0 }).collect()
+        };
         let c = st.copies.max(1) as usize;
         let order: Vec<usize> = if st.collate {
             (0..c).flat_map(|_| 0..sheets.len()).collect()
@@ -1028,13 +1108,20 @@ impl App {
             if g.last.as_ref().map(|l| l.0) != Some(s) {
                 let (aw, ah, _) = g.area;
                 // le schede chiuse nel frattempo vengono saltate; il foglio si compone con quelle rimaste
-                let items: Vec<(usize, usize)> = g.sheets[s].iter()
+                let sh = &g.sheets[s];
+                let items: Vec<(usize, usize)> = sh.items.iter()
                     .filter_map(|&(id, p)| self.docs.iter().position(|d| d.id == id).map(|di| (di, p)))
                     .collect();
                 if items.is_empty() { g.pos += 1; return Ok(true); }
+                let made = if g.st.poster {
+                    // stampa poster: questo foglio e' un riquadro della pagina ingrandita
+                    let (cols, _rows) = g.st.poster_grid();
+                    compose_poster(&self.docs[items[0].0], items[0].1, (aw, ah), &g.st, 300.0 / 72.0, true, sh.tile % cols, sh.tile / cols)
+                } else {
+                    compose_group(&self.docs, &items, (aw, ah), &g.st, 300.0 / 72.0, true, None)
+                };
                 #[allow(unused_mut)] // `b` serve mutabile solo su Windows (RGBA -> BGRA)
-                let (w, h, mut b) = compose_group(&self.docs, &items, (aw, ah), &g.st, 300.0 / 72.0, true, None)
-                    .ok_or(t("Rendering della pagina non riuscito", "Page rendering failed"))?;
+                let (w, h, mut b) = made.ok_or(t("Rendering della pagina non riuscito", "Page rendering failed"))?;
                 #[cfg(windows)]
                 for q in b.chunks_exact_mut(4) { q.swap(0, 2); }
                 g.last = Some((s, w, h, b));
@@ -1152,6 +1239,18 @@ impl App {
         if let Some(dir) = self.docs.iter().find(|d| d.id == ids[0]).and_then(|d| d.path.parent()) { dlg = dlg.set_directory(dir); }
         let Some(mut path) = dlg.save_file() else { return };
         if path.extension().map_or(true, |e| !e.eq_ignore_ascii_case("pdf")) { path.set_extension("pdf"); }
+        // Testo selezionabile (predefinito): le pagine originali vengono copiate nel nuovo PDF,
+        // senza rasterizzarle, quindi testo, font e immagini restano quelli del file di partenza.
+        if st.pdf_text && st.nup == 1 && !st.poster {
+            match self.pdf_vector(&ids, &st, &path) {
+                Ok(np) => {
+                    let nome = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    self.toast(if lang::english() { format!("PDF saved with the original pages: {nome} ({np} pages)") } else { format!("PDF salvato con le pagine originali: {nome} ({np} pagine)") });
+                }
+                Err(e) => err(&e),
+            }
+            return;
+        }
         // fogli da comporre: le stesse pagine della finestra di stampa
         let nup = st.nup.max(1) as usize;
         let (cols, rows) = st.poster_grid();
@@ -1211,6 +1310,27 @@ impl App {
         self.finish_pdf(p);
     }
 
+    /// Salva in PDF copiando le pagine originali (nessuna rasterizzazione): testo, font e immagini
+    /// restano quelli del PDF, il file e' leggero e il testo si seleziona, si copia e si cerca.
+    /// Rispetta intervallo pagine, "Tutto tranne" e ordine delle schede; le pagine non vengono
+    /// scalate ne' ritoccate (per questo si usa solo con 1 pagina per foglio e senza poster).
+    fn pdf_vector(&self, ids: &[u64], st: &Settings, path: &std::path::Path) -> Result<usize, String> {
+        let mut dest = self.pdfium.create_new_pdf().map_err(|e| format!("{}: {e}", t("Creazione del PDF non riuscita", "Could not create the PDF")))?;
+        let mut jobs: Vec<(&Doc, usize)> = Vec::new(); // (documento, pagina), nell'ordine voluto
+        for &id in ids {
+            let Some(d) = self.docs.iter().find(|d| d.id == id) else { continue };
+            for p in pages_for(st, d.cur, d.sizes.len()) { jobs.push((d, p)); }
+        }
+        if jobs.is_empty() { return Err(t("Nessuna pagina da salvare", "No page to save").into()); }
+        for (d, p) in &jobs {
+            let at = dest.pages().len();
+            dest.pages_mut().copy_page_range_from_document(&d.pdf, *p as u16..=*p as u16, at)
+                .map_err(|e| format!("{}: {e}", t("Copia della pagina non riuscita", "Could not copy the page")))?;
+        }
+        dest.save_to_file(path).map_err(|e| format!("{} «{}»: {e}", t("Non riesco a scrivere", "Cannot write"), path.display()))?;
+        Ok(jobs.len())
+    }
+
     /// Chiude il salvataggio: scrive il file scelto e lo dice all'utente.
     fn finish_pdf(&mut self, p: PdfTask) {
         let path = p.path.clone();
@@ -1242,7 +1362,7 @@ impl App {
         let (mut open, mut go, mut grp, mut one, mut change, mut cancel) = (true, false, false, false, false, ctx.input(|i| i.key_pressed(egui::Key::Escape)));
         let st = self.st.clone();
         let c = st.copies.max(1);
-        let nup = st.nup.max(1) as usize;
+        let nup = if st.poster { 1 } else { st.nup.max(1) as usize }; // il poster divide sempre una pagina
         let totale_file: usize = self.docs.iter().map(|d| d.sizes.len()).sum();
         let warn = c > 1 && st.ask_copies;
         let colore = if lang::english() {
@@ -1297,14 +1417,17 @@ impl App {
             });
             let mut tot = 0usize;
             for (i, s) in specs.iter().enumerate() { tot += spec_pages(s, self.docs[i].sizes.len(), self.docs[i].cur).len(); }
-            let fogli = (tot + nup - 1) / nup;
+            // con la stampa poster ogni pagina occupa piu' fogli (colonne x righe della griglia)
+            let fogli = ((tot + nup - 1) / nup) * st.poster_tiles();
             let fogli_tot = fogli * c as usize;
             ui.separator();
             egui::Grid::new("pall_tot").num_columns(2).spacing([20.0, 3.0]).show(ui, |ui| {
                 ui.label(t("PAGINE TOTALI DA STAMPARE", "TOTAL PAGES TO PRINT"));
                 ui.label(RichText::new(format!("{tot}")).strong().size(19.0).color(ACCENT)); ui.end_row();
                 ui.label(t("FOGLI PER UNA COPIA", "SHEETS PER COPY"));
-                ui.label(RichText::new(if lang::english() { format!("{fogli}  ({nup} pages per sheet)") } else { format!("{fogli}  ({nup} pagine per foglio)") }).strong()); ui.end_row();
+                ui.label(RichText::new(if st.poster {
+                    if lang::english() { format!("{fogli}  ({} poster sheets per page)", st.poster_tiles()) } else { format!("{fogli}  ({} fogli poster per pagina)", st.poster_tiles()) }
+                } else if lang::english() { format!("{fogli}  ({nup} pages per sheet)") } else { format!("{fogli}  ({nup} pagine per foglio)") }).strong()); ui.end_row();
                 ui.label(t("COPIE", "COPIES"));
                 ui.label(RichText::new(format!("{c}")).strong()); ui.end_row();
                 ui.label(t("TOTALE FOGLI DA STAMPARE", "TOTAL SHEETS TO PRINT"));
@@ -1313,10 +1436,10 @@ impl App {
             ui.add_space(4.0);
             ui.label(RichText::new(t("STAMPA A GRUPPO: un solo lavoro, con le pagine scelte impaginate insieme: la pagina 1 del file 1 e la pagina 3 del file 2 possono stare sullo stesso foglio (es. 2 su 1).", "GROUP PRINTING: a single job, with the chosen pages laid out together: page 1 of file 1 and page 3 of file 2 can share the same sheet (e.g. 2 up).")).weak().small());
             ui.label(RichText::new(t("STAMPA TUTTO: ogni file resta un lavoro separato con tutte le sue pagine, come nella stampa standard (per la fascicolazione del driver).", "PRINT ALL: every file stays a separate job with all of its pages, as in standard printing (for the driver collation).")).weak().small());
-            if st.poster { ui.label(RichText::new(t("Con la stampa poster attiva e' disponibile solo STAMPA TUTTO (ogni pagina su piu' fogli).", "With poster printing on, only PRINT ALL is available (every page on several sheets).")).strong().color(ACCENT)); }
+            if st.poster { ui.label(RichText::new(t("Stampa poster attiva: ogni pagina scelta viene ingrandita e divisa nei fogli della griglia (righe x colonne), anche con STAMPA A GRUPPO.", "Poster printing on: every chosen page is enlarged and split over the sheets of the grid (rows x columns), with GROUP PRINT too.")).weak().small()); }
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
-                if ui.add_enabled(!st.poster, Button::new(RichText::new(t("STAMPA A GRUPPO", "GROUP PRINT")).strong().size(16.0).color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(185.0, 40.0)))
+                if ui.add(Button::new(RichText::new(t("STAMPA A GRUPPO", "GROUP PRINT")).strong().size(16.0).color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(185.0, 40.0)))
                     .on_hover_text(t("Un solo lavoro: le pagine scelte qui sopra vengono impaginate insieme", "A single job: the pages chosen above are laid out together")).clicked() { grp = true; }
                 if ui.add(Button::new(RichText::new(t("STAMPA TUTTO", "PRINT ALL")).size(16.0)).min_size(Vec2::new(150.0, 40.0)))
                     .on_hover_text(t("Un lavoro per ogni file, con tutte le sue pagine", "One job per file, with all of its pages")).clicked() { go = true; }
@@ -1407,6 +1530,13 @@ impl App {
                         ui.radio_value(&mut self.cfg.fit_page, false, t("Larghezza", "Width"));
                         ui.radio_value(&mut self.cfg.fit_page, true, t("Pagina intera", "Whole page"));
                     });
+                    ui.separator();
+                    // come si vedono le pagine: miniature a sinistra oppure due pagine affiancate
+                    let r = ui.checkbox(&mut self.cfg.thumbs, t("Mini anteprime sulla sinistra", "Thumbnails on the left"));
+                    if r.changed() && self.cfg.thumbs { self.cfg.facing = false; }
+                    let r = ui.checkbox(&mut self.cfg.facing, t("Pagine affiancate (2 per volta)", "Facing pages (2 at a time)"));
+                    if r.changed() && self.cfg.facing { self.cfg.thumbs = false; }
+                    ui.label(RichText::new(t("La scelta viene salvata e resta al prossimo avvio.", "The choice is saved and stays for the next start.")).weak().small());
                 });
             } else {
                 ui.group(|ui| {
@@ -1505,7 +1635,7 @@ impl App {
         let prev = self.prev.min(sheets.saturating_sub(1));
         // anteprima: il foglio si ricompone solo se cambiano pagine/scala/carta; colore e chiaro/scuro si applicano al volo
         let d0 = &self.draft;
-        let rk: RawKey = (di, prev, d0.sel, (d0.custom.clone(), d0.except.clone()), d0.nup, d0.border, d0.scale, d0.pct, d0.rotate, d0.center, (self.paper.0 as i32, self.paper.1 as i32), (d0.poster, (d0.poster_cols, d0.poster_rows), d0.poster_ov));
+        let rk: RawKey = (di, prev, d0.sel, (d0.custom.clone(), d0.except.clone()), d0.nup, d0.border, d0.scale, d0.pct, d0.rotate, d0.center, (self.paper.0 as i32, self.paper.1 as i32), (d0.poster, (d0.poster_cols, d0.poster_rows), d0.poster_ov, ((d0.shift_x * 10.0) as i32, (d0.shift_y * 10.0) as i32)));
         if self.pv_raw.as_ref().map(|r| &r.0) != Some(&rk) {
             self.pv_gen += 1;
             self.pv_raw = pages.chunks(nup).nth(prev / per)
@@ -1665,6 +1795,25 @@ impl App {
                                     });
                                 });
                             });
+                            // «Proporzione personalizzata»: la pagina si sposta sul foglio di X/Y mm,
+                            // scrivendo i valori o trascinandola nell'anteprima qui a fianco.
+                            let can_shift = !self.draft.poster && self.draft.nup == 1 && self.draft.scale == ScaleMode::Custom;
+                            ui.add_enabled_ui(can_shift, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(t("Posizione sul foglio", "Position on the sheet"));
+                                    ui.add(egui::DragValue::new(&mut self.draft.shift_x).speed(0.5).range(-300.0..=300.0).prefix("X ").suffix(" mm"))
+                                        .on_hover_text(t("Spostamento orizzontale in millimetri", "Horizontal shift in millimetres"));
+                                    ui.add(egui::DragValue::new(&mut self.draft.shift_y).speed(0.5).range(-300.0..=300.0).prefix("Y ").suffix(" mm"))
+                                        .on_hover_text(t("Spostamento verticale in millimetri", "Vertical shift in millimetres"));
+                                    if ui.add(Button::new(t("Centra sul foglio", "Centre on the sheet")).min_size(Vec2::new(140.0, 28.0)))
+                                        .on_hover_text(t("Riporta la pagina al centro del foglio (X 0, Y 0)", "Back to the centre of the sheet (X 0, Y 0)")).clicked()
+                                    {
+                                        self.draft.shift_x = 0.0;
+                                        self.draft.shift_y = 0.0;
+                                    }
+                                });
+                                ui.label(RichText::new(t("Trascina la pagina nell'anteprima per spostarla, o clicca il punto in cui centrarla. Vale con «Proporzione personalizzata» e una pagina per foglio.", "Drag the page in the preview to move it, or click the point to centre it on. Applies with \"Custom scale\" and one page per sheet.")).weak().small());
+                            });
                             ui.checkbox(&mut self.draft.rotate, t("Ruota automaticamente", "Rotate automatically"));
                             ui.checkbox(&mut self.draft.center, t("Centra automaticamente", "Center automatically"));
                         });
@@ -1696,6 +1845,18 @@ impl App {
                                 self.draft.contrast = 0;
                             }
                         });
+                        ui.group(|ui| {
+                            ui.label(RichText::new(t("Salva in PDF", "Save as PDF")).strong().color(ACCENT));
+                            ui.checkbox(&mut self.draft.pdf_text, t("Testo selezionabile: copia le pagine originali (vettoriale)", "Selectable text: copies the original pages (vector)"))
+                                .on_hover_text(t("Il PDF salvato copia le pagine originali cosi' come sono: il testo resta selezionabile e ricercabile, i font e le immagini sono quelli del file e il PDF e' piu' leggero.", "The saved PDF copies the original pages as they are: the text stays selectable and searchable, fonts and images are those of the file and the PDF is lighter."));
+                            ui.label(RichText::new(if self.draft.nup > 1 || self.draft.poster {
+                                t("Con piu' pagine per foglio o con il poster il PDF viene salvato come immagine a 300 dpi (con il livello di testo invisibile).", "With several pages per sheet or with poster printing the PDF is saved as a 300 dpi image (with the invisible text layer).")
+                            } else if self.draft.pdf_text {
+                                t("Le pagine vengono copiate come sono: scala, posizione X/Y, rotazione e luminosita'/contrasto non si applicano al PDF.", "The pages are copied as they are: scale, X/Y position, rotation and brightness/contrast do not apply to the PDF.")
+                            } else {
+                                t("Il PDF immagine usa tutte le impostazioni della stampa (scala, posizione, colore, luminosita' e contrasto).", "The image PDF uses every print setting (scale, position, colour, brightness and contrast).")
+                            }).weak().small());
+                        });
                         ui.label(RichText::new(t("Le impostazioni vengono ricordate per «Stampa subito».", "These settings are remembered for \"Print now\".")).weak());
                     });
                 });
@@ -1704,7 +1865,27 @@ impl App {
                     let mm = |p: f32| (p / 72.0 * 25.4).round() as i32;
                     ui.label(if lang::english() { format!("Paper: {} × {} mm", mm(pw), mm(ph)) } else { format!("Carta: {} × {} mm", mm(pw), mm(ph)) });
                     let k = (300.0 / pw).min(424.0 / ph);
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(pw * k, ph * k), egui::Sense::hover());
+                    // con «Proporzione personalizzata» l'anteprima si trascina (o si clicca) per
+                    // spostare la pagina di X/Y mm sul foglio
+                    let can_shift = !self.draft.poster && self.draft.nup == 1 && self.draft.scale == ScaleMode::Custom;
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(pw * k, ph * k), if can_shift { egui::Sense::click_and_drag() } else { egui::Sense::hover() });
+                    if can_shift {
+                        if resp.dragged() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                            let d = ui.input(|i| i.pointer.delta());
+                            self.draft.shift_x = (self.draft.shift_x + d.x / k * 25.4 / 72.0).clamp(-300.0, 300.0);
+                            self.draft.shift_y = (self.draft.shift_y + d.y / k * 25.4 / 72.0).clamp(-300.0, 300.0);
+                        } else if resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                        }
+                        if resp.clicked() {
+                            if let Some(pos) = resp.interact_pointer_pos() { // clic: la pagina si centra nel punto scelto
+                                let c = rect.center();
+                                self.draft.shift_x = ((pos.x - c.x) / k * 25.4 / 72.0).clamp(-300.0, 300.0);
+                                self.draft.shift_y = ((pos.y - c.y) / k * 25.4 / 72.0).clamp(-300.0, 300.0);
+                            }
+                        }
+                    }
                     ui.painter().rect_filled(rect, 0.0, Color32::WHITE);
                     if let Some((_, t)) = &self.pv {
                         ui.painter().image(t.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
@@ -1974,10 +2155,11 @@ impl eframe::App for App {
         if ctx.input(|i| i.key_pressed(egui::Key::F11)) { self.fs = !self.fs; ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fs)); }
         if let Tab::Doc(i) = self.tab {
             if !self.show_print && !ctx.wants_keyboard_input() {
+                let step = if self.st.facing { 2 } else { 1 }; // pagine affiancate: due per volta
                 let (nx, pv, z) = ctx.input(|i| (i.key_pressed(egui::Key::PageDown) || i.key_pressed(egui::Key::ArrowRight), i.key_pressed(egui::Key::PageUp) || i.key_pressed(egui::Key::ArrowLeft), i.zoom_delta()));
                 if let Some(d) = self.docs.get_mut(i) {
-                    if nx && d.cur + 1 < d.sizes.len() { d.cur += 1; }
-                    if pv && d.cur > 0 { d.cur -= 1; }
+                    if nx && d.cur + step < d.sizes.len() { d.cur += step; }
+                    if pv && d.cur > 0 { d.cur = d.cur.saturating_sub(step); }
                     if z != 1.0 { d.zoom = (d.zoom * z).clamp(0.3, 4.0); }
                 }
             }
@@ -2064,7 +2246,10 @@ impl eframe::App for App {
                         ui.separator();
                         if icon_btn_a(ui, Ic::Pan, t("Sposta la pagina con il mouse (H)", "Move the page with the mouse (H)"), cur_doc.is_some(), self.pan) { self.pan = true; }
                         if icon_btn_a(ui, Ic::Sel, t("Seleziona testo (T)", "Select text (T)"), cur_doc.is_some(), !self.pan) { self.pan = false; }
-                        if icon_btn_a(ui, Ic::Thumbs, t("Mini anteprime delle pagine a sinistra", "Page thumbnails on the left"), cur_doc.is_some(), self.st.thumbs) { self.st.thumbs = !self.st.thumbs; }
+                        if icon_btn_a(ui, Ic::Thumbs, t("Mini anteprime delle pagine a sinistra", "Page thumbnails on the left"), cur_doc.is_some(), self.st.thumbs) {
+                            self.st.thumbs = !self.st.thumbs;
+                            if self.st.thumbs { self.st.facing = false; } // miniature e pagine affiancate non stanno insieme
+                        }
                         let (_, drag) = ui.allocate_exact_size(Vec2::new(56.0, 28.0), egui::Sense::click_and_drag());
                         if drag.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag); }
                         if drag.double_clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maxed)); }
@@ -2094,8 +2279,12 @@ impl eframe::App for App {
                                 });
                                 ui.separator();
                                 if mi(ui, t("Schermo intero", "Full screen"), "F11", true) { fs_toggle = true; }
-                                ui.checkbox(&mut self.st.thumbs, t("Mini anteprime delle pagine", "Page thumbnails"))
+                                let r = ui.checkbox(&mut self.st.thumbs, t("Mini anteprime delle pagine", "Page thumbnails"))
                                     .on_hover_text(t("Mostra a sinistra le miniature di tutte le pagine: un clic porta a quella pagina", "Show thumbnails of every page on the left: one click goes to that page"));
+                                if r.changed() && self.st.thumbs { self.st.facing = false; }
+                                let r = ui.checkbox(&mut self.st.facing, t("Pagine affiancate (2 per volta)", "Facing pages (2 at a time)"))
+                                    .on_hover_text(t("Mostra due pagine affiancate, come un libro aperto. La scelta viene salvata e resta al prossimo avvio", "Shows two facing pages, like an open book. The choice is saved and stays for the next start"));
+                                if r.changed() && self.st.facing { self.st.thumbs = false; }
                                 #[cfg(target_os = "macos")]
                                 ui.checkbox(&mut self.st.tabs_pin, t("Fissa la barra delle schede", "Pin the tab bar"))
                                     .on_hover_text(t("Se non e' fissata, questa barra compare solo portando il mouse in cima alla finestra", "Unless pinned, this bar only appears when the mouse reaches the top of the window"));
@@ -2189,7 +2378,7 @@ impl eframe::App for App {
         } else { self.sel = None; }
 
         // ---- mini anteprime: colonna a sinistra con le pagine del documento ----
-        if self.st.thumbs {
+        if self.st.thumbs && !self.st.facing {
             if let Tab::Doc(i) = self.tab {
                 if i < self.docs.len() {
                     let cur = self.docs[i].cur;
@@ -2247,92 +2436,66 @@ impl eframe::App for App {
             Tab::Doc(i) => {
                 if i >= self.docs.len() { return; }
                 let (cur, zoom, fp) = (self.docs[i].cur, self.docs[i].zoom, self.docs[i].fitpage);
-                let (pw, ph) = self.docs[i].sizes[cur];
+                let n_pages = self.docs[i].sizes.len();
+                let pair = self.st.facing && cur + 1 < n_pages; // pagine affiancate: due per volta
+                let gap = 10.0;
                 let av = ui.available_size();
-                let base = if fp { (av.x - 16.0).min((av.y - 8.0) * pw / ph) } else { av.x - 16.0 };
-                let w = (base * zoom).max(50.0);
-                let h = w * ph / pw;
-                let sz = (w as i32, h as i32);
+                let mut dims: Vec<(usize, f32, f32)> = Vec::with_capacity(2);
+                for k in 0..if pair { 2 } else { 1 } {
+                    let p = (cur + k).min(n_pages - 1);
+                    let (pw, ph) = self.docs[i].sizes[p];
+                    let maxw = if pair { ((av.x - gap - 18.0) / 2.0).max(60.0) } else { (av.x - 16.0).max(60.0) };
+                    let maxh = (av.y - 8.0).max(60.0);
+                    let base = if fp || pair { maxw.min(maxh * pw / ph) } else { maxw };
+                    let w = (base * zoom).max(50.0);
+                    dims.push((p, w, w * ph / pw));
+                }
+                let sz = (dims.iter().map(|d| d.1).sum::<f32>() as i32, dims.iter().map(|d| d.2).fold(0.0_f32, f32::max) as i32);
                 if sz != self.last_size { self.last_size = sz; self.last_change = Instant::now(); }
-                let bucket = (((w * ctx.pixels_per_point()) as i32).clamp(800, 3200) + 399) / 400 * 400;
-                if let Some(t) = self.get_tex(ctx, i, cur, bucket) {
-                    let empty: Vec<TCh> = Vec::new();
-                    let loaded = self.docs[i].text.contains_key(&cur);
-                    let chars = self.docs[i].text.get(&cur).unwrap_or(&empty);
-                    let ptext = self.docs[i].ptext.get(&cur);
-                    let sel = &mut self.sel;
-                    let pan = self.pan;
-                    let shit = self.search_hit;
-                    let q: Vec<char> = self.search.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect();
-                    // salto al risultato della ricerca: lo porta in vista
-                    let target_y = if self.jump { shit.filter(|(p, _)| *p == cur).and_then(|(_, st)| chars.get(st)).filter(|c| c.r[3] > c.r[1]).map(|c| ((ph - c.r[3]) / ph * h - 100.0).max(0.0)) } else { None };
-                    let mut sa = egui::ScrollArea::both().id_salt((i, cur)).auto_shrink([false; 2]).drag_to_scroll(pan);
-                    if let Some(y) = target_y { sa = sa.vertical_scroll_offset(y); }
-                    else if let Some(bottom) = self.scroll_reset.take() { sa = sa.vertical_scroll_offset(if bottom { 1.0e9 } else { 0.0 }); }
-                    let out = sa.show(ui, |ui| {
-                        ui.add_space(8.0);
-                        let img = egui::Image::new(egui::load::SizedTexture::new(t.id(), Vec2::new(w, h))).sense(if pan { egui::Sense::click() } else { egui::Sense::click_and_drag() });
-                        let resp = ui.vertical_centered(|ui| ui.add(img)).inner;
-                        let to_pt = |p: egui::Pos2| ((p.x - resp.rect.min.x) / w * pw, ph - (p.y - resp.rect.min.y) / h * ph);
-                        let rect_of = |c: &TCh| egui::Rect::from_min_max(
-                            egui::pos2(resp.rect.min.x + c.r[0] / pw * w, resp.rect.min.y + (ph - c.r[3]) / ph * h),
-                            egui::pos2(resp.rect.min.x + c.r[2] / pw * w, resp.rect.min.y + (ph - c.r[1]) / ph * h));
-                        if resp.hovered() {
-                            if pan { ctx.set_cursor_icon(if ui.input(|i| i.pointer.primary_down()) { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab }); }
-                            else if !loaded || !chars.is_empty() { ctx.set_cursor_icon(egui::CursorIcon::Text); }
-                        }
-                        if !pan {
-                            if resp.drag_started() {
-                                if loaded && chars.is_empty() { no_text = true; }
-                                *sel = resp.interact_pointer_pos().and_then(|p| { let (x, y) = to_pt(p); hit(chars, x, y) }).map(|k| Sel { doc: i, page: cur, a: k, b: k });
-                            } else if resp.dragged() {
-                                if let (Some(p), Some(s)) = (resp.interact_pointer_pos(), sel.as_mut()) {
-                                    let (x, y) = to_pt(p);
-                                    if let Some(k) = hit(chars, x, y) { s.b = k; }
-                                }
-                            } else if resp.clicked() { *sel = None; }
-                        }
-                        // risultati della ricerca (giallo; quello corrente arancione)
-                        if let (false, Some(tx)) = (q.is_empty(), ptext) {
-                            let cur_hit = shit.filter(|(p, _)| *p == cur).map(|(_, st)| st);
-                            for st in find_all(tx, &q) {
-                                let col = if Some(st) == cur_hit { Color32::from_rgba_unmultiplied(255, 140, 0, 150) } else { Color32::from_rgba_unmultiplied(255, 214, 0, 110) };
-                                for c in chars.iter().skip(st).take(q.len()) { if c.r[2] - c.r[0] >= 0.01 { ui.painter().rect_filled(rect_of(c), 0.0, col); } }
-                            }
-                        }
-                        // testo selezionato
-                        if let Some(s) = sel.as_ref() {
-                            let (lo, hi) = (s.a.min(s.b), s.a.max(s.b));
-                            for c in chars.iter().skip(lo).take(hi + 1 - lo) { if c.r[2] - c.r[0] >= 0.01 { ui.painter().rect_filled(rect_of(c), 0.0, Color32::from_rgba_unmultiplied(51, 144, 255, 90)); } }
-                        }
-                        resp.context_menu(|ui| {
-                            if ui.button(lang::t("Copia", "Copy")).clicked() { copy_req = true; ui.close_menu(); }
-                            if ui.button(lang::t("Seleziona tutto", "Select all")).clicked() {
-                                let mut it = chars.iter().enumerate().filter(|(_, c)| c.r[2] - c.r[0] > 0.01 && c.r[3] - c.r[1] > 0.01).map(|(k, _)| k);
-                                if let Some(a) = it.next() { let b = it.last().unwrap_or(a); *sel = Some(Sel { doc: i, page: cur, a, b }); }
-                                ui.close_menu();
+                // salto al risultato della ricerca: lo porta in vista (con le pagine affiancate cambia gia' pagina)
+                let target_y = if self.jump && !pair {
+                    let (ph, h) = (self.docs[i].sizes[cur].1, dims[0].2);
+                    self.docs[i].text.get(&cur).and_then(|c| self.search_hit.filter(|(p, _)| *p == cur).and_then(|(_, st)| c.get(st)).filter(|c| c.r[3] > c.r[1]).map(|c| ((ph - c.r[3]) / ph * h - 100.0).max(0.0)))
+                } else { None };
+                let mut sa = egui::ScrollArea::both().id_salt((i, cur, pair)).auto_shrink([false; 2]).drag_to_scroll(self.pan);
+                if let Some(y) = target_y { sa = sa.vertical_scroll_offset(y); }
+                else if let Some(bottom) = self.scroll_reset.take() { sa = sa.vertical_scroll_offset(if bottom { 1.0e9 } else { 0.0 }); }
+                let out = sa.show(ui, |ui| {
+                    ui.add_space(8.0);
+                    if pair {
+                        let total = dims[0].1 + gap + dims[1].1;
+                        ui.horizontal(|ui| {
+                            ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
+                            for (k, &(p, w, h)) in dims.iter().enumerate() {
+                                if k > 0 { ui.add_space(gap); }
+                                let (n, c) = self.page_view(ui, ctx, i, p, w, h, false);
+                                no_text |= n; copy_req |= c;
                             }
                         });
-                    });
-                    if target_y.is_some() { self.jump = false; }
-                    // scorrendo oltre il fondo (o l'inizio) della pagina con rotella, touchpad o mano si passa alla pagina successiva (o precedente)
-                    let max_off = (out.content_size.y - out.inner_rect.height()).max(0.0);
-                    let dy = ctx.input(|i| i.raw_scroll_delta.y + if pan && i.pointer.primary_down() { i.pointer.delta().y } else { 0.0 });
-                    if dy != 0.0 {
-                        if self.over_at.elapsed() > Duration::from_millis(450) { self.over_acc = 0.0; }
-                        self.over_at = Instant::now();
-                        if dy < 0.0 && self.edge.1 { self.over_acc += -dy; }
-                        else if dy > 0.0 && self.edge.0 { self.over_acc -= dy; }
-                        else { self.over_acc = 0.0; }
+                    } else {
+                        let (p, w, h) = dims[0];
+                        let (n, c) = self.page_view(ui, ctx, i, p, w, h, true);
+                        no_text |= n; copy_req |= c;
                     }
-                    self.edge = (out.state.offset.y <= 0.5, out.state.offset.y >= max_off - 0.5);
-                    let n_pages = self.docs[i].sizes.len();
-                    if self.over_acc >= 140.0 && cur + 1 < n_pages {
-                        self.docs[i].cur = cur + 1; self.over_acc = 0.0; self.edge = (true, false); ctx.request_repaint();
-                    } else if self.over_acc <= -140.0 && cur > 0 {
-                        self.docs[i].cur = cur - 1; self.over_acc = 0.0; self.edge = (false, true); self.scroll_reset = Some(true); ctx.request_repaint();
-                    } else if self.over_acc.abs() >= 140.0 { self.over_acc = 0.0; }
+                });
+                if target_y.is_some() { self.jump = false; }
+                // scorrendo oltre il fondo (o l'inizio) della pagina con rotella, touchpad o mano si passa alla pagina successiva (o precedente)
+                let step = if self.st.facing { 2 } else { 1 };
+                let max_off = (out.content_size.y - out.inner_rect.height()).max(0.0);
+                let dy = ctx.input(|i| i.raw_scroll_delta.y + if self.pan && i.pointer.primary_down() { i.pointer.delta().y } else { 0.0 });
+                if dy != 0.0 {
+                    if self.over_at.elapsed() > Duration::from_millis(450) { self.over_acc = 0.0; }
+                    self.over_at = Instant::now();
+                    if dy < 0.0 && self.edge.1 { self.over_acc += -dy; }
+                    else if dy > 0.0 && self.edge.0 { self.over_acc -= dy; }
+                    else { self.over_acc = 0.0; }
                 }
+                self.edge = (out.state.offset.y <= 0.5, out.state.offset.y >= max_off - 0.5);
+                if self.over_acc >= 140.0 && cur + step < n_pages {
+                    self.docs[i].cur = cur + step; self.over_acc = 0.0; self.edge = (true, false); ctx.request_repaint();
+                } else if self.over_acc <= -140.0 && cur > 0 {
+                    self.docs[i].cur = cur.saturating_sub(step); self.over_acc = 0.0; self.edge = (false, true); self.scroll_reset = Some(true); ctx.request_repaint();
+                } else if self.over_acc.abs() >= 140.0 { self.over_acc = 0.0; }
             }
         });
 
@@ -2345,14 +2508,15 @@ impl eframe::App for App {
         }
 
         // ---- comandi pagina/zoom: barra fluttuante in basso (non toglie spazio al documento) ----
+        let kstep = if self.st.facing { 2 } else { 1 };
         if let Tab::Doc(i) = self.tab {
             if let Some(d) = self.docs.get_mut(i) {
                 egui::Area::new(egui::Id::new("nav")).anchor(egui::Align2::CENTER_BOTTOM, [0.0, -14.0]).show(ctx, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            if ui.button("<").clicked() && d.cur > 0 { d.cur -= 1; }
+                            if ui.button("<").clicked() && d.cur > 0 { d.cur = d.cur.saturating_sub(kstep); }
                             ui.label(format!("{} / {}", d.cur + 1, d.sizes.len()));
-                            if ui.button(">").clicked() && d.cur + 1 < d.sizes.len() { d.cur += 1; }
+                            if ui.button(">").clicked() && d.cur + kstep < d.sizes.len() { d.cur += kstep; }
                             ui.separator();
                             if ui.button("-").clicked() { d.zoom = (d.zoom - 0.1).max(0.3); }
                             ui.label(format!("{:.0}%", d.zoom * 100.0));
@@ -2423,10 +2587,11 @@ impl eframe::App for App {
         // ---- stampa a gruppo: stesso cerchio di caricamento, un solo lavoro ----
         let mut cancel_group = false;
         if let Some(g) = &self.gjob {
+            let pagine: usize = g.sheets.iter().map(|s| s.items.len()).sum();
             let testo = if lang::english() {
-                format!("Group to the printer…  {}/{} sheets · {} pages", g.done.min(g.total), g.total, g.sheets.len() * g.st.nup.max(1) as usize)
+                format!("Group to the printer…  {}/{} sheets · {} pages", g.done.min(g.total), g.total, pagine)
             } else {
-                format!("Gruppo alla stampante…  {}/{} fogli · {} pagine", g.done.min(g.total), g.total, g.sheets.len() * g.st.nup.max(1) as usize)
+                format!("Gruppo alla stampante…  {}/{} fogli · {} pagine", g.done.min(g.total), g.total, pagine)
             };
             egui::Area::new(egui::Id::new("printing_group")).order(egui::Order::Foreground).anchor(egui::Align2::RIGHT_BOTTOM, [-16.0, -56.0]).show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
