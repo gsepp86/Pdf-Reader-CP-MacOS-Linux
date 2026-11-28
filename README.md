@@ -223,4 +223,4 @@ PDF Reader CP è un progetto sviluppato da Peppe CP con il supporto dell'intelli
 Il progetto nasce con l'obiettivo di mettere a disposizione uno strumento pratico e completo per la lettura e soprattutto la gestione della stampa di documenti PDF, riducendo i tempi di lavoro e semplificando le operazioni ripetitive.
 
 Repository GitHub:
-https://github.com/gsepp86/Pdf-Reader-CP
+https://github.com/gsepp86/Pdf-Reader-CP-MacOS-Linux/
