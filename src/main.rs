@@ -72,10 +72,10 @@ impl PrintPrefs {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
-struct Settings { lang: Lang, printer: String, copies: u32, collate: bool, sel: PageSel, custom: String, except: String, scale: ScaleMode, pct: u32, shift_x: f32, shift_y: f32, rotate: bool, center: bool, nup: u32, border: bool, color: ColorMode, bright: i32, contrast: i32, drv_printer: String, drv_mode: String, background: bool, start_max: bool, start_pan: bool, fit_page: bool, ask_copies: bool, start_mode: StartMode, reset_std: bool, use_driver_defaults: bool, pdf_text: bool, poster: bool, poster_cols: u32, poster_rows: u32, poster_ov: f32, mine: PrintPrefs, tabs_pin: bool, thumbs: bool, facing: bool }
+struct Settings { lang: Lang, printer: String, copies: u32, collate: bool, sel: PageSel, custom: String, except: String, scale: ScaleMode, pct: u32, shift_x: f32, shift_y: f32, rotate: bool, center: bool, nup: u32, border: bool, color: ColorMode, bright: i32, contrast: i32, drv_printer: String, drv_mode: String, background: bool, start_max: bool, start_pan: bool, fit_page: bool, ask_copies: bool, quick_ask: bool, start_mode: StartMode, reset_std: bool, use_driver_defaults: bool, pdf_text: bool, poster: bool, poster_cols: u32, poster_rows: u32, poster_ov: f32, mine: PrintPrefs, tabs_pin: bool, thumbs: bool, facing: bool }
 impl Default for Settings {
     fn default() -> Self {
-        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), except: String::new(), scale: ScaleMode::Fit, pct: 100, shift_x: 0.0, shift_y: 0.0, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, drv_printer: String::new(), drv_mode: String::new(), background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, pdf_text: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false, facing: false }
+        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), except: String::new(), scale: ScaleMode::Fit, pct: 100, shift_x: 0.0, shift_y: 0.0, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, drv_printer: String::new(), drv_mode: String::new(), background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, quick_ask: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, pdf_text: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false, facing: false }
     }
 }
 impl Settings {
@@ -731,8 +731,9 @@ struct GroupJob {
     area: (f32, f32, f32), last: Option<(usize, usize, usize, Vec<u8>)>, total: usize, done: usize, cancel: bool,
 }
 
-/// "Stampa subito" in attesa: parte dopo due secondi, cosi' il riepilogo nella finestrella
+/// "Stampa subito" in attesa: parte dopo tre secondi, cosi' il riepilogo nella finestrella
 /// da' il tempo di annullare un tasto schiacciato per sbaglio. Le altre stampe non attendono.
+/// L'attesa e l'avviso si tolgono con NON MOSTRARE PIU' nella finestrella o in Impostazioni > Stampa.
 struct QuickWait { at: Instant, id: u64 }
 
 struct App {
@@ -751,7 +752,7 @@ struct App {
     task: Option<PrintTask>, pdftask: Option<PdfTask>, tab_drag: Option<usize>, next_id: u64,
     bar_hide: Instant, bar_lit: Instant, // barra a scomparsa su macOS: quando ritirarla e quando e' evidenziata
     cups_open: bool, // opzioni della coda CUPS aperte (si mostrano solo col tasto, macOS/Linux)
-    quick_wait: Option<QuickWait>, // "Stampa subito" in attesa dei 2 secondi, con il riepilogo
+    quick_wait: Option<QuickWait>, // "Stampa subito" in attesa dei 3 secondi, con il riepilogo
 }
 
 impl App {
@@ -1592,6 +1593,7 @@ impl App {
                 ui.group(|ui| {
                     ui.label(RichText::new(t("Conferme", "Confirmation")).strong().color(ACCENT));
                     ui.checkbox(&mut self.cfg.ask_copies, t("Chiedi conferma quando stampo più di una copia", "Ask for confirmation when printing more than one copy"));
+                    ui.checkbox(&mut self.cfg.quick_ask, t("Avviso di 3 secondi prima di \"Stampa subito\" (per annullare)", "3-second warning before \"Print now\" (to cancel)"));
                 });
             }
             ui.separator();
@@ -1615,7 +1617,12 @@ impl App {
         #[cfg(not(windows))]
         let _ = cfg_drv;
         if take { self.cfg.mine = PrintPrefs::from_settings(&self.st); }
-        if save { self.st = self.cfg.clone(); self.st.save(); lang::set(self.st.lang); self.show_cfg = false; self.toast(t("Impostazioni salvate", "Settings saved").into()); }
+        if save {
+            self.st = self.cfg.clone(); self.st.save(); lang::set(self.st.lang); self.show_cfg = false;
+            // avviso tolto nelle impostazioni: se era in attesa una stampa subito, si annulla
+            if !self.st.quick_ask { self.quick_wait = None; }
+            self.toast(t("Impostazioni salvate", "Settings saved").into());
+        }
         if cancel || !open { self.show_cfg = false; }
     }
 
@@ -2566,23 +2573,33 @@ impl eframe::App for App {
         if o { self.pick(); }
         if let Some(i) = cur_doc.filter(|&i| i < self.docs.len()) {
             if pd { self.show_print = true; self.draft = self.st.clone(); self.drv_seen.clear(); self.prev = 0; self.pv = None; self.pv_raw = None; }
-            // stampa subito: si aspetta 2 secondi con il riepilogo, per poter annullare
-            if q { self.quick_wait = Some(QuickWait { at: Instant::now() + Duration::from_secs(2), id: self.docs[i].id }); }
+            // stampa subito: si aspetta 3 secondi con il riepilogo, per poter annullare
+            // (con l'avviso disattivato dalle prossime stampe la stampa parte subito)
+            if q {
+                if self.st.quick_ask {
+                    self.quick_wait = Some(QuickWait { at: Instant::now() + Duration::from_secs(3), id: self.docs[i].id });
+                } else {
+                    self.print_one(i);
+                }
+            }
         }
         if all { self.print_all(); }
         // ---- stampa subito in attesa: finestrella piccola sotto il tasto, con il riepilogo ----
         let mut q_annulla = false;
+        let mut q_nascondi = false;
         if let Some(w) = &self.quick_wait {
             let left = w.at.saturating_duration_since(Instant::now()).as_secs_f32();
             egui::Area::new(egui::Id::new("quick_wait")).order(egui::Order::Foreground)
                 .anchor(egui::Align2::RIGHT_TOP, [-96.0, bar_h + 8.0])
                 .show(ctx, |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.set_max_width(330.0);
+                    egui::Frame::popup(ui.style()).stroke(egui::Stroke::new(1.5_f32, ACCENT)).show(ui, |ui| {
+                        ui.set_min_width(370.0);
+                        ui.set_max_width(390.0);
                         ui.horizontal(|ui| {
-                            ui.add(egui::Spinner::new().size(14.0));
-                            ui.label(RichText::new(if lang::english() { format!("Printing in {left:.1} s") } else { format!("Stampa subito tra {left:.1} s") }).strong().color(ACCENT));
+                            ui.add(egui::Spinner::new().size(18.0));
+                            ui.label(RichText::new(if lang::english() { format!("Printing in {left:.1} s") } else { format!("Stampa subito tra {left:.1} s") }).size(17.0).strong().color(ACCENT));
                         });
+                        ui.add_space(4.0);
                         if let Some(d) = self.docs.iter().find(|d| d.id == w.id) {
                             let st = &self.st;
                             let nup = st.nup.max(1) as usize;
@@ -2606,9 +2623,13 @@ impl eframe::App for App {
                             ui.label(RichText::new(extra).weak().small());
                         }
                         ui.horizontal(|ui| {
-                            if ui.small_button(t("ANNULLA", "CANCEL")).clicked() { q_annulla = true; }
+                            if ui.add(Button::new(RichText::new(t("ANNULLA", "CANCEL")).size(15.0)).min_size(Vec2::new(110.0, 30.0))).clicked() { q_annulla = true; }
                             ui.label(RichText::new(t("premuto per sbaglio?", "pressed by mistake?")).weak().small());
                         });
+                        ui.add_space(2.0);
+                        if ui.add(Button::new(RichText::new(t("NON MOSTRARE PIÙ", "DON'T SHOW AGAIN")).size(14.0)).min_size(Vec2::new(190.0, 28.0)))
+                            .on_hover_text(t("Toglie l'attesa e l'avviso dalle prossime stampe: si riattiva in Impostazioni > Stampa", "Removes the wait and the warning from the next prints: turn it back on in Settings > Printing"))
+                            .clicked() { q_nascondi = true; }
                     });
                 });
             ctx.request_repaint_after(Duration::from_millis(80));
@@ -2617,6 +2638,14 @@ impl eframe::App for App {
         if q_annulla {
             self.quick_wait = None;
             self.toast(t("Stampa subito annullata", "Print now cancelled").into());
+        } else if q_nascondi {
+            // niente piu' attesa e avviso: la stampa parte subito e la scelta resta salvata
+            self.st.quick_ask = false;
+            self.st.save();
+            if let Some(w) = self.quick_wait.take() {
+                if let Some(i) = self.docs.iter().position(|d| d.id == w.id) { self.print_one(i); }
+            }
+            self.toast(t("Avviso disattivato: le prossime stampe partono subito (Impostazioni > Stampa per riattivarlo)", "Warning off: the next prints start right away (Settings > Printing to turn it back on)").into());
         } else if q_scaduto {
             if let Some(w) = self.quick_wait.take() {
                 if let Some(i) = self.docs.iter().position(|d| d.id == w.id) { self.print_one(i); }

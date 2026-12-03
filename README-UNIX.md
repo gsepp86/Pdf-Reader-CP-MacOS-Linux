@@ -3,12 +3,15 @@
 Port della versione Windows 3.7: stesso programma (egui + PDFium), stesso look, con stampa
 funzionante su macOS e Linux.
 
-## Novità della 3.8
+## Novità della 3.9
 
 - **Stampa subito** (`Ctrl+Maiusc+P` o `Cmd+Maiusc+P`, tasto della stampa immediata): parte
-  dopo 2 secondi, e in quei 2 secondi compare una finestrella piccola sotto il tasto con il
-  riepilogo di come sta stampando (stampante, pagine, fogli, copie, colore, N su 1, poster) e
-  il tasto **ANNULLA**, per fermare una stampa partita per sbaglio.
+  dopo **3 secondi**, e in quei 3 secondi compare sotto il tasto una finestrella **più visibile**
+  con il riepilogo di come sta stampando (stampante, pagine, fogli, copie, colore, N su 1,
+  poster) e i tasti **ANNULLA** e **NON MOSTRARE PIÙ**: il primo ferma una stampa partita per
+  sbaglio, il secondo toglie l'attesa e l'avviso dalle prossime stampe, cosi' con tante schede
+  la stampa parte subito e il lavoro e' piu' veloce. L'avviso si riattiva in
+  **Impostazioni > Stampa**.
 - **Stampa… con anteprima** e **STAMPA TUTTO / A GRUPPO** partono subito, senza attesa.
 
 ## Cosa cambia rispetto a Windows
@@ -88,10 +91,10 @@ finestra lo dice all'inizio del lavoro invece di fallire in silenzio.
 
 Lo script scarica PDFium da `bblanchon/pdfium-binaries`, compila in release e crea:
 
-- Linux (glibc): `dist/PDFReaderCP_3.8_amd64.deb`, `dist/PDFReaderCP-3.8-linux-x64.tar.gz`
-  e `dist/PDFReaderCP-3.8-x86_64.pkg.tar.zst` (Arch)
-- Linux (musl): `dist/PDFReaderCP_3.8_amd64.apk` (Alpine), compilato con `pdfium-linux-musl-x64`
-- macOS: `dist/PDFReaderCP-3.8-macos-universal.dmg` (installer), `dist/PDFReaderCP-3.8-macos-universal.pkg` (installer) e `dist/PDFReaderCP-3.8-macos-universal.zip` (app da scompattare)
+- Linux (glibc): `dist/PDFReaderCP_3.9_amd64.deb`, `dist/PDFReaderCP-3.9-linux-x64.tar.gz`
+  e `dist/PDFReaderCP-3.9-x86_64.pkg.tar.zst` (Arch)
+- Linux (musl): `dist/PDFReaderCP_3.9_amd64.apk` (Alpine), compilato con `pdfium-linux-musl-x64`
+- macOS: `dist/PDFReaderCP-3.9-macos-universal.dmg` (installer), `dist/PDFReaderCP-3.9-macos-universal.pkg` (installer) e `dist/PDFReaderCP-3.9-macos-universal.zip` (app da scompattare)
 
 Dipendenze per compilare su Linux:
 
@@ -109,12 +112,12 @@ sui sistemi con CUPS.
 **macOS (Intel e Apple Silicon, macOS 10.13 o successivo, Monterey compresa)** — in tutti
 i modi l'app finisce in *Applicazioni*.
 
-**1. `.pkg` (consigliato)** — doppio clic su `PDFReaderCP-3.8-macos-universal.pkg` e segui
+**1. `.pkg` (consigliato)** — doppio clic su `PDFReaderCP-3.9-macos-universal.pkg` e segui
 l'installazione. Il pacchetto installa l'app **e toglie la quarantena**, quindi l'app si
 apre subito. Se macOS blocca il pacchetto stesso (*sviluppatore non identificato*):
 *Impostazioni di Sistema > Privacy e sicurezza > Apri comunque*, una volta sola.
 
-**2. `.dmg`** — apri `PDFReaderCP-3.8-macos-universal.dmg` e trascina `PDFReaderCP` nel
+**2. `.dmg`** — apri `PDFReaderCP-3.9-macos-universal.dmg` e trascina `PDFReaderCP` nel
 collegamento *Applications* (Applicazioni); poi espelli l'immagine. Al primo avvio:
 
 - **macOS 12 Monterey e precedenti**: clic destro sull'app > **Apri** > **Apri**.
@@ -126,7 +129,7 @@ collegamento *Applications* (Applicazioni); poi espelli l'immagine. Al primo avv
 
 ```bash
 curl -L -o /tmp/pcrp.zip \
-  https://github.com/gsepp86/Pdf-Reader-CP-MacOS-Linux/releases/latest/download/PDFReaderCP-3.8-macos-universal.zip
+  https://github.com/gsepp86/Pdf-Reader-CP-MacOS-Linux/releases/latest/download/PDFReaderCP-3.9-macos-universal.zip
 unzip -q /tmp/pcrp.zip -d /Applications
 ```
 
@@ -140,7 +143,7 @@ funziona; i tre modi qui sopra servono a superare quell'avviso.
 **Linux (.deb)**
 
 ```bash
-sudo dpkg -i PDFReaderCP_3.8_amd64.deb
+sudo dpkg -i PDFReaderCP_3.9_amd64.deb
 sudo apt -f install   # solo se mancano dipendenze
 ```
 
@@ -150,13 +153,13 @@ nella stessa cartella.
 **Arch Linux (.pkg.tar.zst)**
 
 ```bash
-sudo pacman -U PDFReaderCP_3.8_x86_64.pkg.tar.zst
+sudo pacman -U PDFReaderCP_3.9_x86_64.pkg.tar.zst
 ```
 
 **Alpine Linux (.apk)** — pacchetto compilato contro musl:
 
 ```bash
-sudo apk add --allow-untrusted ./PDFReaderCP_3.8_amd64.apk
+sudo apk add --allow-untrusted ./PDFReaderCP_3.9_amd64.apk
 ```
 
 Il `.apk` e' senza firma (non c'e' una chiave Alpine pubblicata): `--allow-untrusted` serve
