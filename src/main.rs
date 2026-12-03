@@ -731,6 +731,10 @@ struct GroupJob {
     area: (f32, f32, f32), last: Option<(usize, usize, usize, Vec<u8>)>, total: usize, done: usize, cancel: bool,
 }
 
+/// "Stampa subito" in attesa: parte dopo due secondi, cosi' il riepilogo nella finestrella
+/// da' il tempo di annullare un tasto schiacciato per sbaglio. Le altre stampe non attendono.
+struct QuickWait { at: Instant, id: u64 }
+
 struct App {
     pdfium: &'static Pdfium, docs: Vec<Doc>, tab: Tab,
     st: Settings, draft: Settings, printers: Vec<String>,
@@ -747,6 +751,7 @@ struct App {
     task: Option<PrintTask>, pdftask: Option<PdfTask>, tab_drag: Option<usize>, next_id: u64,
     bar_hide: Instant, bar_lit: Instant, // barra a scomparsa su macOS: quando ritirarla e quando e' evidenziata
     cups_open: bool, // opzioni della coda CUPS aperte (si mostrano solo col tasto, macOS/Linux)
+    quick_wait: Option<QuickWait>, // "Stampa subito" in attesa dei 2 secondi, con il riepilogo
 }
 
 impl App {
@@ -775,7 +780,7 @@ impl App {
         detect_byte_order(pdfium);
         let start_pan = st.start_pan;
         let ipc = listener.map(|l| { let (tx, rx) = std::sync::mpsc::channel(); serve(l, tx, cc.egui_ctx.clone()); rx });
-        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, pall_spec: Vec::new(), drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, pdftask: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), pwd: None, cups_open: false };
+        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, pall_spec: Vec::new(), drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, pdftask: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), pwd: None, cups_open: false, quick_wait: None };
         #[cfg(target_os = "macos")]
         {
             mac_open::attach(cc.egui_ctx.clone());
@@ -2561,9 +2566,62 @@ impl eframe::App for App {
         if o { self.pick(); }
         if let Some(i) = cur_doc.filter(|&i| i < self.docs.len()) {
             if pd { self.show_print = true; self.draft = self.st.clone(); self.drv_seen.clear(); self.prev = 0; self.pv = None; self.pv_raw = None; }
-            if q { self.print_one(i); }
+            // stampa subito: si aspetta 2 secondi con il riepilogo, per poter annullare
+            if q { self.quick_wait = Some(QuickWait { at: Instant::now() + Duration::from_secs(2), id: self.docs[i].id }); }
         }
         if all { self.print_all(); }
+        // ---- stampa subito in attesa: finestrella piccola sotto il tasto, con il riepilogo ----
+        let mut q_annulla = false;
+        if let Some(w) = &self.quick_wait {
+            let left = w.at.saturating_duration_since(Instant::now()).as_secs_f32();
+            egui::Area::new(egui::Id::new("quick_wait")).order(egui::Order::Foreground)
+                .anchor(egui::Align2::RIGHT_TOP, [-96.0, bar_h + 8.0])
+                .show(ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.set_max_width(330.0);
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Spinner::new().size(14.0));
+                            ui.label(RichText::new(if lang::english() { format!("Printing in {left:.1} s") } else { format!("Stampa subito tra {left:.1} s") }).strong().color(ACCENT));
+                        });
+                        if let Some(d) = self.docs.iter().find(|d| d.id == w.id) {
+                            let st = &self.st;
+                            let nup = st.nup.max(1) as usize;
+                            let pag = pages_for(st, d.cur, d.sizes.len()).len();
+                            let fogli = ((pag + nup - 1) / nup) * st.poster_tiles() * st.copies.max(1) as usize;
+                            let colore = match st.color {
+                                ColorMode::Gray => t("bianco e nero", "black and white"),
+                                ColorMode::Auto => t("automatico", "automatic"),
+                                ColorMode::Color => t("colori", "color"),
+                            };
+                            ui.label(RichText::new(short(&d.name, 34)).small());
+                            ui.label(RichText::new(if lang::english() {
+                                format!("{} · {pag} pages → {fogli} sheets · {colore}", st.printer)
+                            } else {
+                                format!("{} · {pag} pagine → {fogli} fogli · {colore}", st.printer)
+                            }).small());
+                            let mut extra = if lang::english() { format!("{} copies", st.copies.max(1)) } else { format!("{} copie", st.copies.max(1)) };
+                            let nup_txt = if nup > 1 { if lang::english() { format!(" · {nup} per sheet") } else { format!(" · {nup} su 1") } } else { String::new() };
+                            extra += &nup_txt;
+                            if st.poster { let (c, r) = st.poster_grid(); extra += &format!(" · poster {c}x{r}"); }
+                            ui.label(RichText::new(extra).weak().small());
+                        }
+                        ui.horizontal(|ui| {
+                            if ui.small_button(t("ANNULLA", "CANCEL")).clicked() { q_annulla = true; }
+                            ui.label(RichText::new(t("premuto per sbaglio?", "pressed by mistake?")).weak().small());
+                        });
+                    });
+                });
+            ctx.request_repaint_after(Duration::from_millis(80));
+        }
+        let q_scaduto = self.quick_wait.as_ref().map_or(false, |w| Instant::now() >= w.at);
+        if q_annulla {
+            self.quick_wait = None;
+            self.toast(t("Stampa subito annullata", "Print now cancelled").into());
+        } else if q_scaduto {
+            if let Some(w) = self.quick_wait.take() {
+                if let Some(i) = self.docs.iter().position(|d| d.id == w.id) { self.print_one(i); }
+            }
+        }
         // ---- stampa in corso: cerchio di caricamento finche' il lavoro non e' in coda nella stampante ----
         let mut cancel_print = false;
         if let Some(t) = &self.task {

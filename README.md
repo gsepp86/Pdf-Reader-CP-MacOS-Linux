@@ -1,4 +1,4 @@
-# PDF Reader CP 3.7
+# PDF Reader CP 3.8
 
 **Lettore PDF avanzato con gestione multi-scheda e strumenti professionali di stampa.**
 
@@ -183,6 +183,10 @@ Altri comandi sono disponibili direttamente nei menu e nelle barre degli strumen
 - Barra delle schede con scorrimento automatico quando necessario.
 - Interfaccia compatta e organizzata.
 - Finestra principale avviata ingrandita.
+
+## 🆕 Novità della versione 3.8
+- **Stampa subito con 2 secondi di attesa**: con `Ctrl + Maiusc + P` (o il tasto della stampa immediata) compare una finestrella piccola sotto il tasto con il riepilogo di come sta stampando (stampante, pagine, fogli, copie, colore, N su 1, poster) e il tasto **ANNULLA**, per fermare una stampa partita per sbaglio.
+- Le altre due stampe (**Stampa… con anteprima** e **STAMPA TUTTO / A GRUPPO**) partono subito, senza attendere i 2 secondi.
 
 ## 🆕 Novità della versione 3.7
 - Salvataggio in PDF con mantenimento del testo selezionabile e ricercabile.
