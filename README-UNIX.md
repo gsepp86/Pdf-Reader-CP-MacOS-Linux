@@ -1,7 +1,23 @@
 # PDF Reader CP per macOS e Linux
 
-Port della versione Windows 3.7: stesso programma (egui + PDFium), stesso look, con stampa
+Port della versione Windows 3.12: stesso programma (egui + PDFium), stesso look, con stampa
 funzionante su macOS e Linux.
+
+## Novità della 3.12
+
+- **Regolazione dei colori in stampa**: in **Stampa… > Colore, luminosità, contrasto e
+  inversione** c'è il nuovo cursore **Colori** (Tenui/Vivi), accanto a Scuro-Chiaro e
+  Contrasto. Vale con **Colori** e **Automatico**: a -100 il foglio diventa in scala di
+  grigi, a 0 resta come il PDF, a +100 le tinte sono più vive. Con **Bianco e nero** il
+  cursore è disattivato, perché il grigio non ha colori da regolare.
+- **Inverti i colori (negativo)**: le pagine vengono stampate come un negativo (il bianco
+  diventa nero e viceversa), anche in **Bianco e nero**: utile per risparmiare toner o per
+  documenti con lo sfondo scuro.
+- Le regolazioni si vedono subito nell'anteprima, valgono per **Stampa subito**, **STAMPA
+  TUTTO / A GRUPPO** e per il **PDF immagine** di **Salva in PDF…**; la finestra **STAMPA
+  TUTTO** segnala quando i colori sono invertiti, e c'è il tasto **AFFIANCA 2 PAGINE** per
+  passare al 2 su 1 senza aprire le impostazioni.
+- Il tasto **Azzera** riporta a zero luminosità, contrasto e colori e toglie l'inversione.
 
 ## Novità della 3.9
 
@@ -29,8 +45,8 @@ Il codice Windows non e' stato toccato: le differenze sono tutte dietro
 ## Interfaccia di stampa su Linux
 
 La finestra **Stampa…** (Ctrl+P) e' la stessa di Windows: stampante, copie, fascicola,
-intervallo pagine, pagine per foglio, scala, rotazione, centratura, colore e chiaro/scuro,
-con anteprima del foglio. Si puo' spostare trascinandola per la barra del titolo e comprende
+intervallo pagine, pagine per foglio, scala, rotazione, centratura, colore, chiaro/scuro,
+contrasto, regolazione dei colori e inversione, con anteprima del foglio. Si puo' spostare trascinandola per la barra del titolo e comprende
 anche la **stampa poster**: una pagina ingrandita e divisa su piu' fogli (fino a 4x4) con
 sovrapposizione in millimetri per unirli; nella striscia di sovrapposizione vengono stampati
 i segni di taglio e la scritta R<riga>C<colonna> di ogni foglio.
@@ -38,8 +54,8 @@ i segni di taglio e la scritta R<riga>C<colonna> di ogni foglio.
 Il tasto **Salva in PDF…** accanto a **Stampa** scrive le stesse pagine in un file PDF invece
 
 di mandarle alla stampante: la composizione (intervallo, "Tutto tranne", N su 1, poster,
-colore e chiaro/scuro) e' quella dell'anteprima e la risoluzione e' 300 dpi, come il lavoro
-inviato a CUPS. La conversione la fa il programma stesso: non servono `cups-pdf`, un driver
+colore, chiaro/scuro, contrasto, colori e inversione) e' quella dell'anteprima e la
+risoluzione e' 300 dpi, come il lavoro inviato a CUPS. La conversione la fa il programma stesso: non servono `cups-pdf`, un driver
 PDF o strumenti esterni come `img2pdf`. Sopra ogni immagine c'e' un livello di testo
 invisibile con i caratteri di PDFium nella posizione originale, quindi il testo nel file
 salvato si seleziona, si copia e si cerca come in un PDF normale (con la stampa poster il
@@ -91,10 +107,10 @@ finestra lo dice all'inizio del lavoro invece di fallire in silenzio.
 
 Lo script scarica PDFium da `bblanchon/pdfium-binaries`, compila in release e crea:
 
-- Linux (glibc): `dist/PDFReaderCP_3.9_amd64.deb`, `dist/PDFReaderCP-3.9-linux-x64.tar.gz`
-  e `dist/PDFReaderCP-3.9-x86_64.pkg.tar.zst` (Arch)
-- Linux (musl): `dist/PDFReaderCP_3.9_amd64.apk` (Alpine), compilato con `pdfium-linux-musl-x64`
-- macOS: `dist/PDFReaderCP-3.9-macos-universal.dmg` (installer), `dist/PDFReaderCP-3.9-macos-universal.pkg` (installer) e `dist/PDFReaderCP-3.9-macos-universal.zip` (app da scompattare)
+- Linux (glibc): `dist/PDFReaderCP_3.12_amd64.deb`, `dist/PDFReaderCP-3.12-linux-x64.tar.gz`
+  e `dist/PDFReaderCP-3.12-x86_64.pkg.tar.zst` (Arch)
+- Linux (musl): `dist/PDFReaderCP_3.12_amd64.apk` (Alpine), compilato con `pdfium-linux-musl-x64`
+- macOS: `dist/PDFReaderCP-3.12-macos-universal.dmg` (installer), `dist/PDFReaderCP-3.12-macos-universal.pkg` (installer) e `dist/PDFReaderCP-3.12-macos-universal.zip` (app da scompattare)
 
 Dipendenze per compilare su Linux:
 
@@ -112,12 +128,12 @@ sui sistemi con CUPS.
 **macOS (Intel e Apple Silicon, macOS 10.13 o successivo, Monterey compresa)** — in tutti
 i modi l'app finisce in *Applicazioni*.
 
-**1. `.pkg` (consigliato)** — doppio clic su `PDFReaderCP-3.9-macos-universal.pkg` e segui
+**1. `.pkg` (consigliato)** — doppio clic su `PDFReaderCP-3.12-macos-universal.pkg` e segui
 l'installazione. Il pacchetto installa l'app **e toglie la quarantena**, quindi l'app si
 apre subito. Se macOS blocca il pacchetto stesso (*sviluppatore non identificato*):
 *Impostazioni di Sistema > Privacy e sicurezza > Apri comunque*, una volta sola.
 
-**2. `.dmg`** — apri `PDFReaderCP-3.9-macos-universal.dmg` e trascina `PDFReaderCP` nel
+**2. `.dmg`** — apri `PDFReaderCP-3.12-macos-universal.dmg` e trascina `PDFReaderCP` nel
 collegamento *Applications* (Applicazioni); poi espelli l'immagine. Al primo avvio:
 
 - **macOS 12 Monterey e precedenti**: clic destro sull'app > **Apri** > **Apri**.
@@ -129,7 +145,7 @@ collegamento *Applications* (Applicazioni); poi espelli l'immagine. Al primo avv
 
 ```bash
 curl -L -o /tmp/pcrp.zip \
-  https://github.com/gsepp86/Pdf-Reader-CP-MacOS-Linux/releases/latest/download/PDFReaderCP-3.9-macos-universal.zip
+  https://github.com/gsepp86/Pdf-Reader-CP-MacOS-Linux/releases/latest/download/PDFReaderCP-3.12-macos-universal.zip
 unzip -q /tmp/pcrp.zip -d /Applications
 ```
 
@@ -143,7 +159,7 @@ funziona; i tre modi qui sopra servono a superare quell'avviso.
 **Linux (.deb)**
 
 ```bash
-sudo dpkg -i PDFReaderCP_3.9_amd64.deb
+sudo dpkg -i PDFReaderCP_3.12_amd64.deb
 sudo apt -f install   # solo se mancano dipendenze
 ```
 
@@ -153,13 +169,13 @@ nella stessa cartella.
 **Arch Linux (.pkg.tar.zst)**
 
 ```bash
-sudo pacman -U PDFReaderCP_3.9_x86_64.pkg.tar.zst
+sudo pacman -U PDFReaderCP_3.12_x86_64.pkg.tar.zst
 ```
 
 **Alpine Linux (.apk)** — pacchetto compilato contro musl:
 
 ```bash
-sudo apk add --allow-untrusted ./PDFReaderCP_3.9_amd64.apk
+sudo apk add --allow-untrusted ./PDFReaderCP_3.12_amd64.apk
 ```
 
 Il `.apk` e' senza firma (non c'e' una chiave Alpine pubblicata): `--allow-untrusted` serve

@@ -1,4 +1,4 @@
-// PDF Reader CP 3.7.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Reader CP 3.12.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
 use pdfium_render::prelude::*;
@@ -60,22 +60,22 @@ enum StartMode { Last, Mine }
 /// "Le mie impostazioni predefinite" di stampa (stampante, copie, colore e funzioni del driver, es. fronte/retro).
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
-struct PrintPrefs { printer: String, copies: u32, color: ColorMode, bright: i32, contrast: i32, drv_printer: String, drv_mode: String }
+struct PrintPrefs { printer: String, copies: u32, color: ColorMode, bright: i32, contrast: i32, satur: i32, invert: bool, drv_printer: String, drv_mode: String }
 impl Default for PrintPrefs {
-    fn default() -> Self { Self { printer: String::new(), copies: 1, color: ColorMode::Color, bright: 0, contrast: 0, drv_printer: String::new(), drv_mode: String::new() } }
+    fn default() -> Self { Self { printer: String::new(), copies: 1, color: ColorMode::Color, bright: 0, contrast: 0, satur: 0, invert: false, drv_printer: String::new(), drv_mode: String::new() } }
 }
 impl PrintPrefs {
     fn from_settings(st: &Settings) -> Self {
-        Self { printer: st.printer.clone(), copies: st.copies, color: st.color, bright: st.bright, contrast: st.contrast, drv_printer: st.drv_printer.clone(), drv_mode: st.drv_mode.clone() }
+        Self { printer: st.printer.clone(), copies: st.copies, color: st.color, bright: st.bright, contrast: st.contrast, satur: st.satur, invert: st.invert, drv_printer: st.drv_printer.clone(), drv_mode: st.drv_mode.clone() }
     }
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
-struct Settings { lang: Lang, printer: String, copies: u32, collate: bool, sel: PageSel, custom: String, except: String, scale: ScaleMode, pct: u32, shift_x: f32, shift_y: f32, rotate: bool, center: bool, nup: u32, border: bool, color: ColorMode, bright: i32, contrast: i32, drv_printer: String, drv_mode: String, background: bool, start_max: bool, start_pan: bool, fit_page: bool, ask_copies: bool, quick_ask: bool, start_mode: StartMode, reset_std: bool, use_driver_defaults: bool, pdf_text: bool, poster: bool, poster_cols: u32, poster_rows: u32, poster_ov: f32, mine: PrintPrefs, tabs_pin: bool, thumbs: bool, facing: bool }
+struct Settings { lang: Lang, printer: String, copies: u32, collate: bool, sel: PageSel, custom: String, except: String, scale: ScaleMode, pct: u32, shift_x: f32, shift_y: f32, rotate: bool, center: bool, nup: u32, border: bool, color: ColorMode, bright: i32, contrast: i32, satur: i32, invert: bool, drv_printer: String, drv_mode: String, background: bool, start_max: bool, start_pan: bool, fit_page: bool, ask_copies: bool, quick_ask: bool, start_mode: StartMode, reset_std: bool, use_driver_defaults: bool, pdf_text: bool, poster: bool, poster_cols: u32, poster_rows: u32, poster_ov: f32, mine: PrintPrefs, tabs_pin: bool, thumbs: bool, facing: bool }
 impl Default for Settings {
     fn default() -> Self {
-        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), except: String::new(), scale: ScaleMode::Fit, pct: 100, shift_x: 0.0, shift_y: 0.0, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, drv_printer: String::new(), drv_mode: String::new(), background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, quick_ask: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, pdf_text: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false, facing: false }
+        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), except: String::new(), scale: ScaleMode::Fit, pct: 100, shift_x: 0.0, shift_y: 0.0, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, satur: 0, invert: false, drv_printer: String::new(), drv_mode: String::new(), background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, quick_ask: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, pdf_text: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false, facing: false }
     }
 }
 impl Settings {
@@ -89,6 +89,8 @@ impl Settings {
             self.color = m.color;
             self.bright = m.bright;
             self.contrast = m.contrast;
+            self.satur = m.satur;
+            self.invert = m.invert;
             self.drv_printer = m.drv_printer;
             self.drv_mode = m.drv_mode;
         } else {
@@ -474,26 +476,38 @@ fn hit(chars: &[TCh], x: f32, y: f32) -> Option<usize> {
     best.map(|(i, _)| i)
 }
 
-/// Colore / automatico / bianco e nero (in pratica scala di grigi), con chiaro-scuro e contrasto:
-/// il bianco della carta resta bianco.
+/// Colore / automatico / bianco e nero (scala di grigi: cosi' le linee chiare restano visibili),
+/// chiaro-scuro (curva gamma: il bianco della carta resta bianco), contrasto, regolazione dei colori
+/// (saturazione, solo con «Colori» e «Automatico») e inversione dei colori, valida anche per il
+/// bianco e nero.
 fn tone(buf: &mut [u8], st: &Settings) {
     let mono = st.color == ColorMode::Gray;
-    if !mono && st.bright == 0 && st.contrast == 0 { return; }
+    let sat = if mono { 0 } else { st.satur.clamp(-100, 100) }; // in bianco e nero i colori non ci sono: la regolazione non serve
+    if !mono && st.bright == 0 && st.contrast == 0 && sat == 0 && !st.invert { return; }
     let g = 2f32.powf(-(st.bright as f32) / 50.0); // >0 = piu' chiaro, <0 = piu' scuro
-    let k = 1.0 + st.contrast as f32 / 100.0; // -100 = grigio piatto, +100 = contrasto doppio
+    let f = 1.0 + st.contrast as f32 / 100.0 * 0.8; // contrasto: -100 = piu' piatto, +100 = piu' deciso
     let lut: Vec<u8> = (0..256).map(|v| {
-        let mut x = (v as f32 / 255.0).powf(g);
-        if st.contrast != 0 { x = ((x - 0.5) * k + 0.5).clamp(0.0, 1.0); } // contrasto intorno al grigio medio
-        (255.0 * x).round().clamp(0.0, 255.0) as u8
+        let x = (v as f32 / 255.0).powf(g);
+        let c = ((x - 0.5) * f + 0.5).clamp(0.0, 1.0); // contrasto intorno al grigio medio
+        (255.0 * c).round().clamp(0.0, 255.0) as u8
     }).collect();
+    let k = 1.0 + sat as f32 / 100.0; // colori: -100 = solo grigi, 0 = tinte del PDF, +100 = tinte piu' vive
     for p in buf.chunks_exact_mut(4) {
-        if mono {
-            let lum = ((0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) as usize).min(255);
-            let l = lut[lum];
-            p[0] = l; p[1] = l; p[2] = l;
-        } else {
-            p[0] = lut[p[0] as usize]; p[1] = lut[p[1] as usize]; p[2] = lut[p[2] as usize];
+        let (mut r, mut v, mut b) = (lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize]);
+        if mono || k != 1.0 {
+            let l = 0.299 * r as f32 + 0.587 * v as f32 + 0.114 * b as f32; // grigio equivalente del colore
+            if mono {
+                // bianco e nero = scala di grigi: niente soglia netta, altrimenti le linee sottili
+                // chiare (griglie, bordi, scansioni sbiadite) diventavano bianche e sparivano
+                r = l.round().clamp(0.0, 255.0) as u8; v = r; b = r;
+            } else { // la distanza dal grigio si allarga (>1) o si stringe (<1): a -100 resta solo il grigio
+                r = (l + (r as f32 - l) * k).clamp(0.0, 255.0).round() as u8;
+                v = (l + (v as f32 - l) * k).clamp(0.0, 255.0).round() as u8;
+                b = (l + (b as f32 - l) * k).clamp(0.0, 255.0).round() as u8;
+            }
         }
+        if st.invert { p[0] = 255 - r; p[1] = 255 - v; p[2] = 255 - b; }
+        else { p[0] = r; p[1] = v; p[2] = b; }
     }
 }
 
@@ -533,7 +547,7 @@ fn latest_release() -> (String, String) {
     else { (format!("Hai gia' la versione piu' recente ({cur})"), page) }
 }
 
-/// Versione mostrata all'utente (3.7.0), la stessa dichiarata in Cargo.toml.
+/// Versione mostrata all'utente (3.12.0), la stessa dichiarata in Cargo.toml.
 fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -693,7 +707,7 @@ mod spool;
 struct Doc { id: u64, pdf: PdfDocument<'static>, path: PathBuf, name: String, sizes: Vec<(f32, f32)>, cur: usize, zoom: f32, fitpage: bool, tex: HashMap<(usize, i32), egui::TextureHandle>, text: HashMap<usize, Vec<TCh>>, ptext: HashMap<usize, Vec<char>>, thumbs: HashMap<usize, egui::TextureHandle> }
 #[derive(PartialEq, Clone, Copy)]
 enum Tab { Home, Doc(usize) }
-type PvKey = (u64, ColorMode, i32, i32); // versione del foglio + colore + chiaro/scuro + contrasto
+type PvKey = (u64, ColorMode, i32, i32, i32, bool); // versione del foglio + colore + chiaro/scuro + contrasto + colori + inversione
 // versione del foglio: (\u2026, poster, spostamento X/Y in decimi di mm). Le tuple con PartialEq
 // arrivano a 12 elementi: poster e spostamento stanno nello stesso campo.
 type RawKey = (usize, usize, PageSel, (String, String), u32, bool, ScaleMode, u32, bool, bool, (i32, i32), (bool, (u32, u32), f32, (i32, i32)));
@@ -1247,7 +1261,11 @@ impl App {
         if path.extension().map_or(true, |e| !e.eq_ignore_ascii_case("pdf")) { path.set_extension("pdf"); }
         // Testo selezionabile (predefinito): le pagine originali vengono copiate nel nuovo PDF,
         // senza rasterizzarle, quindi testo, font e immagini restano quelli del file di partenza.
-        if st.pdf_text && st.nup == 1 && !st.poster {
+        // Il PDF vettoriale copia le pagine originali, quindi non puo' portarsi dietro le regolazioni:
+        // con bianco e nero, luminosita', contrasto, colori o inversione il PDF e' un'immagine (300 dpi),
+        // altrimenti il file salvato non mostrerebbe quello che si vede nell'anteprima.
+        let tone_on = st.bright != 0 || st.contrast != 0 || st.satur != 0 || st.invert || st.color == ColorMode::Gray;
+        if st.pdf_text && !tone_on && st.nup == 1 && !st.poster {
             match self.pdf_vector(&ids, &st, &path) {
                 Ok(np) => {
                     let nome = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -1396,6 +1414,10 @@ impl App {
                     ui.label(RichText::new(format!("{}: {}", t("STAMPANTE", "PRINTER"), stampante.to_uppercase())).strong());
                     ui.separator();
                     ui.label(format!("{}: {colore}{contrasto}", t("COLORE", "COLOR")));
+                    if st.invert {
+                        ui.separator();
+                        ui.label(RichText::new(t("COLORI INVERTITI (NEGATIVO)", "COLOURS INVERTED (NEGATIVE)")).strong().color(ACCENT));
+                    }
                     ui.separator();
                     ui.label(format!("{}: {c}", t("COPIE", "COPIES")));
                     ui.separator();
@@ -1449,6 +1471,16 @@ impl App {
                     .on_hover_text(t("Un solo lavoro: le pagine scelte qui sopra vengono impaginate insieme", "A single job: the pages chosen above are laid out together")).clicked() { grp = true; }
                 if ui.add(Button::new(RichText::new(t("STAMPA TUTTO", "PRINT ALL")).size(16.0)).min_size(Vec2::new(150.0, 40.0)))
                     .on_hover_text(t("Un lavoro per ogni file, con tutte le sue pagine", "One job per file, with all of its pages")).clicked() { go = true; }
+                // come su Windows: il passaggio a due pagine per foglio si fa da qui, senza aprire le impostazioni
+                let two = st.nup == 2 && !st.poster;
+                if ui.add(Button::new(RichText::new(if two { t("AFFIANCATE (2 SU 1) ✓", "TWO PAGES UP ✓") } else { t("AFFIANCA 2 PAGINE", "TWO PAGES UP") }).size(16.0)).min_size(Vec2::new(180.0, 40.0)))
+                    .on_hover_text(t("Mette due pagine per foglio (2 su 1); premilo di nuovo per tornare a una pagina per foglio", "Puts two pages per sheet (2 up); press it again to go back to one page per sheet"))
+                    .clicked()
+                {
+                    self.st.nup = if two { 1 } else { 2 };
+                    if !two { self.st.poster = false; }
+                    self.st.save();
+                }
                 if ui.add(Button::new(RichText::new(t("CAMBIA IMPOSTAZIONI", "CHANGE SETTINGS")).size(16.0)).min_size(Vec2::new(180.0, 40.0)))
                     .on_hover_text(t("Colore, N su 1, stampante, driver, stampa poster", "Color, N up, printer, driver, poster printing")).clicked() { change = true; }
                 if warn && ui.add(Button::new(RichText::new(t("1 COPIA", "1 COPY")).size(16.0)).min_size(Vec2::new(100.0, 40.0))).clicked() { one = true; }
@@ -1660,7 +1692,7 @@ impl App {
                 })
                 .map(|(w, h, b)| (rk, w, h, b));
         }
-        let tk: PvKey = (self.pv_gen, self.draft.color, self.draft.bright, self.draft.contrast);
+        let tk: PvKey = (self.pv_gen, self.draft.color, self.draft.bright, self.draft.contrast, self.draft.satur, self.draft.invert);
         if self.pv.as_ref().map(|p| &p.0) != Some(&tk) {
             self.pv = self.pv_raw.as_ref().map(|(_, w, h, b)| {
                 let mut t = b.clone();
@@ -1830,8 +1862,8 @@ impl App {
                             ui.checkbox(&mut self.draft.center, t("Centra automaticamente", "Center automatically"));
                         });
                         ui.group(|ui| {
-                            ui.label(RichText::new(t("Colore e luminosità", "Color and brightness")).strong().color(ACCENT));
-                            ui.horizontal(|ui| {
+                            ui.label(RichText::new(t("Colore, luminosità, contrasto e inversione", "Color, brightness, contrast and inversion")).strong().color(ACCENT));
+                            ui.horizontal_wrapped(|ui| {
                             ui.radio_value(&mut self.draft.color, ColorMode::Color, t("Colori", "Color"));
                             ui.radio_value(&mut self.draft.color, ColorMode::Auto, t("Automatico", "Auto"));
                             ui.radio_value(&mut self.draft.color, ColorMode::Gray, t("Bianco e nero", "Black and white"));
@@ -1845,28 +1877,48 @@ impl App {
                             });
                             ui.horizontal(|ui| {
                                 ui.label(t("Contrasto", "Contrast"));
-                                ui.add(egui::Slider::new(&mut self.draft.contrast, -100..=100).show_value(false));
+                                ui.add(egui::Slider::new(&mut self.draft.contrast, -100..=100).show_value(false))
+                                    .on_hover_text(t("Meno contrasto = grigi più tenui; più contrasto = neri più decisi, utile per le scansioni sbiadite", "Less contrast = softer greys; more contrast = deeper blacks, useful for faded scans"));
                                 if ui.add(Button::new("0").min_size(Vec2::new(36.0, 30.0))).on_hover_text(t("Azzera il contrasto", "Reset contrast")).clicked() { self.draft.contrast = 0; }
                                 ui.label(RichText::new(t("Basso ─ Alto", "Low ─ High")).weak().small());
                             });
-                            if ui.add(Button::new(t("Reimposta luminosità e contrasto", "Reset brightness and contrast")).min_size(Vec2::new(270.0, 30.0)))
-                                .on_hover_text(t("Riporta i due cursori a 0, come nel PDF originale", "Sets both sliders back to 0, as in the original PDF"))
+                            // la regolazione dei colori vale solo con «Colori» e «Automatico»: il bianco e nero e' gia' in scala di grigi
+                            let colori = self.draft.color != ColorMode::Gray;
+                            ui.horizontal(|ui| {
+                                ui.add_enabled_ui(colori, |ui| {
+                                    ui.label(t("Colori", "Colours"));
+                                    ui.add(egui::Slider::new(&mut self.draft.satur, -100..=100).show_value(false))
+                                        .on_hover_text(t("Meno colori = tinte più tenui, fino al grigio; più colori = tinte più vive. Vale con «Colori» e «Automatico»", "Fewer colours = fainter tints, down to grey; more colours = brighter tints. Applies with \"Color\" and \"Auto\""));
+                                    ui.label(t("Vivi", "Vivid"));
+                                });
+                                if ui.add_enabled(colori, Button::new("0").min_size(Vec2::new(36.0, 30.0))).on_hover_text(t("Azzera la regolazione dei colori", "Reset the colour adjustment")).clicked() { self.draft.satur = 0; }
+                            });
+                            if !colori { ui.label(RichText::new(t("La regolazione dei colori vale con «Colori» e «Automatico».", "The colour adjustment applies with \"Color\" and \"Auto\".")).weak().small()); }
+                            ui.checkbox(&mut self.draft.invert, t("Inverti i colori (negativo)", "Invert colours (negative)"))
+                                .on_hover_text(t("Stampa le pagine come un negativo: il bianco diventa nero e il nero diventa bianco. Vale anche per il bianco e nero", "Prints the pages as a negative: white becomes black and black becomes white. It applies to black and white too"));
+                            if ui.add(Button::new(t("Azzera luminosità, contrasto, colori e inversione", "Reset brightness, contrast, colours and inversion")).min_size(Vec2::new(270.0, 30.0)))
+                                .on_hover_text(t("Riporta i cursori a 0 e toglie l'inversione, come nel PDF originale", "Sets the sliders back to 0 and turns the inversion off, as in the original PDF"))
                                 .clicked()
                             {
                                 self.draft.bright = 0;
                                 self.draft.contrast = 0;
+                                self.draft.satur = 0;
+                                self.draft.invert = false;
                             }
                         });
                         ui.group(|ui| {
                             ui.label(RichText::new(t("Salva in PDF", "Save as PDF")).strong().color(ACCENT));
                             ui.checkbox(&mut self.draft.pdf_text, t("Testo selezionabile: copia le pagine originali (vettoriale)", "Selectable text: copies the original pages (vector)"))
                                 .on_hover_text(t("Il PDF salvato copia le pagine originali cosi' come sono: il testo resta selezionabile e ricercabile, i font e le immagini sono quelli del file e il PDF e' piu' leggero.", "The saved PDF copies the original pages as they are: the text stays selectable and searchable, fonts and images are those of the file and the PDF is lighter."));
+                            let tone_on = self.draft.bright != 0 || self.draft.contrast != 0 || self.draft.satur != 0 || self.draft.invert || self.draft.color == ColorMode::Gray;
                             ui.label(RichText::new(if self.draft.nup > 1 || self.draft.poster {
                                 t("Con piu' pagine per foglio o con il poster il PDF viene salvato come immagine a 300 dpi (con il livello di testo invisibile).", "With several pages per sheet or with poster printing the PDF is saved as a 300 dpi image (with the invisible text layer).")
-                            } else if self.draft.pdf_text {
-                                t("Le pagine vengono copiate come sono: scala, posizione X/Y, rotazione e luminosita'/contrasto non si applicano al PDF.", "The pages are copied as they are: scale, X/Y position, rotation and brightness/contrast do not apply to the PDF.")
+                            } else if !self.draft.pdf_text {
+                                t("Il PDF immagine usa tutte le impostazioni della stampa (scala, posizione, colore, luminosita', contrasto, colori e inversione).", "The image PDF uses every print setting (scale, position, colour, brightness, contrast, colours and inversion).")
+                            } else if tone_on {
+                                t("Con una regolazione di colore, luminosita', contrasto o inversione il PDF viene salvato come immagine a 300 dpi, cosi' le regolazioni si vedono anche nel file.", "With a colour, brightness, contrast or inversion adjustment the PDF is saved as a 300 dpi image, so the adjustments show in the file too.")
                             } else {
-                                t("Il PDF immagine usa tutte le impostazioni della stampa (scala, posizione, colore, luminosita' e contrasto).", "The image PDF uses every print setting (scale, position, colour, brightness and contrast).")
+                                t("Le pagine vengono copiate come sono: scala, posizione X/Y e rotazione non si applicano al PDF.", "The pages are copied as they are: scale, X/Y position and rotation do not apply to the PDF.")
                             }).weak().small());
                         });
                         ui.label(RichText::new(t("Le impostazioni vengono ricordate per «Stampa subito».", "These settings are remembered for \"Print now\".")).weak());
