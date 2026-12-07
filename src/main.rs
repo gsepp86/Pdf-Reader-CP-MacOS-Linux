@@ -562,7 +562,7 @@ fn job_dm(st: &Settings) -> Option<Vec<u8>> {
     }
     if list.is_empty() { return None; }
     let s = list.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(";");
-    Some(to_hex(s.as_bytes()))
+    Some(s.into_bytes())
 }
 
 /// Ultima release pubblicata su GitHub: (messaggio per l'utente, pagina da aprire).
