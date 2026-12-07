@@ -108,6 +108,34 @@ fn read_options(printer: &str) -> Vec<Opt> {
     list
 }
 
+/// Opzione del fronte/retro riportata dalla coda: `sides` con le stampanti IPP
+/// Everywhere, `Duplex` con i driver PPD piu' vecchi.
+fn duplex_opt(printer: &str) -> Option<Opt> {
+    options(printer).into_iter().find(|o| o.key.eq_ignore_ascii_case("sides") || o.key.eq_ignore_ascii_case("Duplex"))
+}
+
+/// true se la stampante riporta il fronte/retro nelle opzioni della coda.
+pub fn has_duplex(printer: &str) -> bool {
+    duplex_opt(printer).is_some()
+}
+
+/// Fronte/retro come lo accetta la coda: chiave e valore da passare a `lp -o`.
+/// `None` = solo fronte, `Some(true)` = rilegatura sul lato lungo (verticale, come
+/// un libro), `Some(false)` = lato corto (orizzontale, come un calendario).
+pub fn duplex(printer: &str, mode: Option<bool>) -> Option<(String, String)> {
+    const OFF: &[&str] = &["one-sided", "1-sided", "none", "off", "simplex"];
+    const LONG: &[&str] = &["two-sided-long-edge", "duplexnotumble", "duplexlongedge", "long-edge", "book"];
+    const SHORT: &[&str] = &["two-sided-short-edge", "duplextumble", "duplexshortedge", "short-edge", "calendar"];
+    let opt = duplex_opt(printer)?;
+    let want = match mode {
+        None => OFF,
+        Some(true) => LONG,
+        Some(false) => SHORT,
+    };
+    let value = want.iter().find_map(|w| opt.values.iter().find(|v| v.eq_ignore_ascii_case(w)))?;
+    Some((opt.key, value.clone()))
+}
+
 /// Preferenze attuali del driver per la stampa (colore, copie, pagine per foglio):
 /// servono ad allineare le scelte della finestra di stampa a come e' impostata la stampante.
 #[derive(Default)]

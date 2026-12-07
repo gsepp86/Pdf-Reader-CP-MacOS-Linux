@@ -1,4 +1,4 @@
-# PDF Reader CP 3.12
+# PDF Reader CP 3.13
 
 **Lettore PDF avanzato con gestione multi-scheda e strumenti professionali di stampa.**
 
@@ -54,6 +54,7 @@ Una delle caratteristiche più complete di PDF Reader CP è il sistema di stampa
 - Anteprima dettagliata prima della stampa.
 - Numero di copie personalizzabile.
 - Stampa fascicolata o non fascicolata.
+- **Fronte/retro (duplex)** sul lato lungo (**verticale**, come un libro) o sul lato corto (**orizzontale**, come un calendario), oppure **come la stampante**.
 - Intervallo di pagine personalizzato.
 - Modalità **Escludi**, per stampare tutte le pagine tranne quelle selezionate.
 - Possibilità di ripetere le pagine all'interno dello stesso intervallo.
@@ -185,6 +186,12 @@ Altri comandi sono disponibili direttamente nei menu e nelle barre degli strumen
 - Barra delle schede con scorrimento automatico quando necessario.
 - Interfaccia compatta e organizzata.
 - Finestra principale avviata ingrandita.
+
+## 🆕 Novità della versione 3.13
+- **Fronte/retro (duplex) in orizzontale o verticale**: nella finestra **Stampa…** c'è il nuovo riquadro **Fronte/retro (duplex)** con le scelte **Come la stampante**, **Solo fronte**, **Verticale (lato lungo)** e **Orizzontale (lato corto)**. Verticale gira il foglio sul lato lungo, come un libro; orizzontale sul lato corto, come un calendario.
+- La scelta vale per **Stampa…**, **Stampa subito** e **STAMPA TUTTO / A GRUPPO**, compare nel riepilogo della stampa subito e viene ricordata insieme alle altre impostazioni di stampa.
+- Su macOS e Linux il programma usa l'opzione che la coda CUPS riporta (`sides` o `Duplex`), quindi il fronte/retro si imposta senza aprire il pannello della stampante; se la coda non la riporta, la finestra lo dice.
+- Versione del programma portata alla 3.13.
 
 ## 🆕 Novità della versione 3.12
 - **Regolazione dei colori in stampa**: in **Stampa… > Colore, luminosità, contrasto e inversione** c'è il nuovo cursore **Colori** (Tenui/Vivi) accanto a Scuro-Chiaro e Contrasto. Vale con **Colori** e **Automatico**: a -100 la stampa diventa in scala di grigi, a 0 resta come il PDF, a +100 le tinte sono più vive. Con **Bianco e nero** il cursore è disattivato, perché il grigio non ha colori da regolare.

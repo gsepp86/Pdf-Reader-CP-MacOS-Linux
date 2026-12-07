@@ -1,4 +1,4 @@
-// PDF Reader CP 3.12.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Reader CP 3.13.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
 use pdfium_render::prelude::*;
@@ -53,6 +53,18 @@ enum ColorMode {
     Gray,
 }
 
+/// Fronte/retro (duplex) scelto nella finestra di stampa: le opzioni della coda
+/// CUPS lo chiamano `sides` (stampanti IPP Everywhere) oppure `Duplex` (driver PPD).
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Default)]
+#[cfg_attr(windows, allow(dead_code))] // su Windows il fronte/retro sta nel DEVMODE del driver
+enum Duplex {
+    #[default]
+    Queue, // come e' impostata la stampante: il programma non cambia nulla
+    Off,   // solo fronte
+    Long,  // rilegatura sul lato lungo: verticale, come un libro
+    Short, // rilegatura sul lato corto: orizzontale, come un calendario
+}
+
 /// Impostazioni di stampa all'avvio: ultime usate oppure quelle scelte dall'utente.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 enum StartMode { Last, Mine }
@@ -60,22 +72,22 @@ enum StartMode { Last, Mine }
 /// "Le mie impostazioni predefinite" di stampa (stampante, copie, colore e funzioni del driver, es. fronte/retro).
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
-struct PrintPrefs { printer: String, copies: u32, color: ColorMode, bright: i32, contrast: i32, satur: i32, invert: bool, drv_printer: String, drv_mode: String }
+struct PrintPrefs { printer: String, copies: u32, color: ColorMode, bright: i32, contrast: i32, satur: i32, invert: bool, drv_printer: String, drv_mode: String, duplex: Duplex }
 impl Default for PrintPrefs {
-    fn default() -> Self { Self { printer: String::new(), copies: 1, color: ColorMode::Color, bright: 0, contrast: 0, satur: 0, invert: false, drv_printer: String::new(), drv_mode: String::new() } }
+    fn default() -> Self { Self { printer: String::new(), copies: 1, color: ColorMode::Color, bright: 0, contrast: 0, satur: 0, invert: false, drv_printer: String::new(), drv_mode: String::new(), duplex: Duplex::Queue } }
 }
 impl PrintPrefs {
     fn from_settings(st: &Settings) -> Self {
-        Self { printer: st.printer.clone(), copies: st.copies, color: st.color, bright: st.bright, contrast: st.contrast, satur: st.satur, invert: st.invert, drv_printer: st.drv_printer.clone(), drv_mode: st.drv_mode.clone() }
+        Self { printer: st.printer.clone(), copies: st.copies, color: st.color, bright: st.bright, contrast: st.contrast, satur: st.satur, invert: st.invert, drv_printer: st.drv_printer.clone(), drv_mode: st.drv_mode.clone(), duplex: st.duplex }
     }
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
-struct Settings { lang: Lang, printer: String, copies: u32, collate: bool, sel: PageSel, custom: String, except: String, scale: ScaleMode, pct: u32, shift_x: f32, shift_y: f32, rotate: bool, center: bool, nup: u32, border: bool, color: ColorMode, bright: i32, contrast: i32, satur: i32, invert: bool, drv_printer: String, drv_mode: String, background: bool, start_max: bool, start_pan: bool, fit_page: bool, ask_copies: bool, quick_ask: bool, start_mode: StartMode, reset_std: bool, use_driver_defaults: bool, pdf_text: bool, poster: bool, poster_cols: u32, poster_rows: u32, poster_ov: f32, mine: PrintPrefs, tabs_pin: bool, thumbs: bool, facing: bool }
+struct Settings { lang: Lang, printer: String, copies: u32, collate: bool, sel: PageSel, custom: String, except: String, scale: ScaleMode, pct: u32, shift_x: f32, shift_y: f32, rotate: bool, center: bool, nup: u32, border: bool, color: ColorMode, bright: i32, contrast: i32, satur: i32, invert: bool, drv_printer: String, drv_mode: String, duplex: Duplex, background: bool, start_max: bool, start_pan: bool, fit_page: bool, ask_copies: bool, quick_ask: bool, start_mode: StartMode, reset_std: bool, use_driver_defaults: bool, pdf_text: bool, poster: bool, poster_cols: u32, poster_rows: u32, poster_ov: f32, mine: PrintPrefs, tabs_pin: bool, thumbs: bool, facing: bool }
 impl Default for Settings {
     fn default() -> Self {
-        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), except: String::new(), scale: ScaleMode::Fit, pct: 100, shift_x: 0.0, shift_y: 0.0, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, satur: 0, invert: false, drv_printer: String::new(), drv_mode: String::new(), background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, quick_ask: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, pdf_text: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false, facing: false }
+        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), except: String::new(), scale: ScaleMode::Fit, pct: 100, shift_x: 0.0, shift_y: 0.0, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, satur: 0, invert: false, drv_printer: String::new(), drv_mode: String::new(), duplex: Duplex::Queue, background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, quick_ask: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, pdf_text: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false, facing: false }
     }
 }
 impl Settings {
@@ -93,6 +105,7 @@ impl Settings {
             self.invert = m.invert;
             self.drv_printer = m.drv_printer;
             self.drv_mode = m.drv_mode;
+            self.duplex = m.duplex;
         } else {
             if self.reset_std { self.copies = 1; }
             if self.use_driver_defaults { self.drv_printer.clear(); self.drv_mode.clear(); } // si usano le impostazioni predefinite del driver
@@ -101,6 +114,7 @@ impl Settings {
             self.nup = 1; self.sel = PageSel::All; self.custom = "1-".into(); self.except.clear();
             self.scale = ScaleMode::Fit; self.pct = 100; self.collate = true;
             self.shift_x = 0.0; self.shift_y = 0.0;
+            self.duplex = Duplex::Queue; // fronte/retro come e' impostato nella stampante
         }
     }
 
@@ -522,6 +536,35 @@ fn find_all(t: &[char], q: &[char]) -> Vec<usize> {
 fn to_hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
 fn from_hex(s: &str) -> Vec<u8> { (0..s.len() / 2).filter_map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()).collect() }
 
+/// Opzioni del driver per il lavoro di stampa: su Windows sono il DEVMODE scelto nella
+/// finestra del driver, che contiene già tutto (fronte/retro compreso).
+#[cfg(windows)]
+fn job_dm(st: &Settings) -> Option<Vec<u8>> {
+    if st.drv_printer == st.printer && !st.drv_mode.is_empty() { Some(from_hex(&st.drv_mode)) } else { None }
+}
+
+/// Opzioni della coda per il lavoro di stampa: quelle scelte nella finestra più il
+/// fronte/retro. Su macOS/Linux la coda CUPS lo chiama `sides` (IPP Everywhere) oppure
+/// `Duplex` (driver PPD).
+#[cfg(not(windows))]
+fn job_dm(st: &Settings) -> Option<Vec<u8>> {
+    let base = if st.drv_printer == st.printer && !st.drv_mode.is_empty() { Some(from_hex(&st.drv_mode)) } else { None };
+    let mode = match st.duplex {
+        Duplex::Queue => return base, // come e' impostata la stampante
+        Duplex::Off => None,
+        Duplex::Long => Some(true),
+        Duplex::Short => Some(false),
+    };
+    let mut list = base.as_deref().map(|b| spool::saved(Some(b))).unwrap_or_default();
+    if let Some((k, v)) = spool::duplex(&st.printer, mode) {
+        list.retain(|(a, _)| !a.eq_ignore_ascii_case(&k));
+        list.push((k, v));
+    }
+    if list.is_empty() { return None; }
+    let s = list.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(";");
+    Some(to_hex(s.as_bytes()))
+}
+
 /// Ultima release pubblicata su GitHub: (messaggio per l'utente, pagina da aprire).
 /// Usa curl (presente su Windows 10+, macOS e Linux) in un thread separato: l'interfaccia non si blocca.
 fn latest_release() -> (String, String) {
@@ -547,7 +590,7 @@ fn latest_release() -> (String, String) {
     else { (format!("Hai gia' la versione piu' recente ({cur})"), page) }
 }
 
-/// Versione mostrata all'utente (3.12.0), la stessa dichiarata in Cargo.toml.
+/// Versione mostrata all'utente (3.13.0), la stessa dichiarata in Cargo.toml.
 fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -1117,7 +1160,7 @@ impl App {
 
     fn group_advance(&self, g: &mut GroupJob) -> Result<bool, String> {
         if g.job.is_none() { // un solo lavoro per tutto il gruppo
-            let dm: Option<Vec<u8>> = if g.st.drv_printer == g.st.printer && !g.st.drv_mode.is_empty() { Some(from_hex(&g.st.drv_mode)) } else { None };
+            let dm = job_dm(&g.st);
             let job = spool::Job::new(&g.st.printer, "PDF Reader CP - gruppo", dm.as_deref())
                 .or_else(|e| if dm.is_some() { spool::Job::new(&g.st.printer, "PDF Reader CP - gruppo", None) } else { Err(e) })?;
             g.area = job.area(); g.job = Some(job); g.pos = 0; g.last = None;
@@ -1200,7 +1243,7 @@ impl App {
             t.sheets = pages.chunks(nup).flat_map(|c| (0..per).map(move |_| c.to_vec())).collect();
             let (c, ns) = (t.st.copies.max(1) as usize, t.sheets.len());
             t.order = if t.st.collate { (0..c).flat_map(|_| 0..ns).collect() } else { (0..ns).flat_map(|s| std::iter::repeat(s).take(c)).collect() };
-            let dm: Option<Vec<u8>> = if t.st.drv_printer == t.st.printer && !t.st.drv_mode.is_empty() { Some(from_hex(&t.st.drv_mode)) } else { None };
+            let dm = job_dm(&t.st);
             let job = spool::Job::new(&t.st.printer, &d.name, dm.as_deref()).or_else(|e| if dm.is_some() { spool::Job::new(&t.st.printer, &d.name, None) } else { Err(e) })?;
             t.area = job.area(); t.pos = 0; t.last = None; t.job = Some(job);
             return Ok(true);
@@ -1616,7 +1659,7 @@ impl App {
                                 if !self.cfg.mine.drv_mode.is_empty() { ui.label(RichText::new(t("opzioni attive", "options on")).weak()); }
                             });
                             if self.cups_open {
-                                cups_options(ui, &self.cfg.mine.printer, &mut self.cfg.mine.drv_printer, &mut self.cfg.mine.drv_mode);
+                                cups_options(ui, &self.cfg.mine.printer, &mut self.cfg.mine.drv_printer, &mut self.cfg.mine.drv_mode, false);
                             }
                         }
                         if ui.add(Button::new(t("Prendi le impostazioni di stampa attuali", "Take the current print settings")).min_size(Vec2::new(250.0, 32.0))).clicked() { take = true; }
@@ -1746,11 +1789,12 @@ impl App {
                             #[cfg(not(windows))]
                             {
                                 // le opzioni della coda CUPS restano nascoste dietro un tasto:
-                                // fronte/retro, vassoio, qualita'... si aprono solo se servono
+                                // vassoio, qualita'... si aprono solo se servono (il fronte/retro
+                                // ha il suo riquadro qui sotto)
                                 ui.horizontal(|ui| {
                                     let tasto = format!("{} {}", if self.cups_open { "▾" } else { "▸" }, t("Opzioni stampante (CUPS)…", "Printer options (CUPS)…"));
                                     if ui.add(Button::new(tasto).min_size(Vec2::new(270.0, 32.0)))
-                                        .on_hover_text(t("Apre le opzioni della coda: fronte/retro, vassoio, qualità, colore...", "Opens the queue options: duplex, tray, quality, color..."))
+                                        .on_hover_text(t("Apre le opzioni della coda: vassoio, qualità, colore... (il fronte/retro ha il suo riquadro qui sotto)", "Opens the queue options: tray, quality, color... (duplex has its own box below)"))
                                         .clicked()
                                     {
                                         self.cups_open = !self.cups_open;
@@ -1758,7 +1802,7 @@ impl App {
                                     if !self.draft.drv_mode.is_empty() { ui.label(RichText::new(t("opzioni attive", "options on")).weak()); }
                                 });
                                 if self.cups_open {
-                                    cups_options(ui, &self.draft.printer, &mut self.draft.drv_printer, &mut self.draft.drv_mode);
+                                    cups_options(ui, &self.draft.printer, &mut self.draft.drv_printer, &mut self.draft.drv_mode, true);
                                     if !self.draft.drv_mode.is_empty()
                                         && ui.add(Button::new(t("Azzera opzioni", "Clear options")).min_size(Vec2::new(160.0, 30.0))).clicked()
                                     {
@@ -1773,6 +1817,25 @@ impl App {
                                 if ui.add(Button::new(RichText::new("+").size(18.0)).min_size(Vec2::new(38.0, 30.0))).clicked() { self.draft.copies = (self.draft.copies + 1).min(99); }
                                 ui.checkbox(&mut self.draft.collate, t("Fascicola", "Collate"));
                             });
+                        });
+                        // fronte/retro: la coda CUPS lo espone come `sides` o `Duplex`, con i
+                        // valori per la rilegatura sul lato lungo (verticale) o corto (orizzontale)
+                        #[cfg(not(windows))]
+                        ui.group(|ui| {
+                            ui.label(RichText::new(t("Fronte/retro (duplex)", "Duplex (front/back)")).strong().color(ACCENT));
+                            if self.draft.printer.is_empty() {
+                                ui.label(RichText::new(t("Scegli prima una stampante", "Choose a printer first")).weak());
+                            } else if spool::has_duplex(&self.draft.printer) {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.radio_value(&mut self.draft.duplex, Duplex::Queue, t("Come la stampante", "As the printer"));
+                                    ui.radio_value(&mut self.draft.duplex, Duplex::Off, t("Solo fronte", "Front only"));
+                                    ui.radio_value(&mut self.draft.duplex, Duplex::Long, t("Verticale (lato lungo)", "Vertical (long edge)"));
+                                    ui.radio_value(&mut self.draft.duplex, Duplex::Short, t("Orizzontale (lato corto)", "Horizontal (short edge)"));
+                                });
+                                ui.label(RichText::new(t("Verticale: il foglio si gira sul lato lungo, come un libro. Orizzontale: sul lato corto, come un calendario. Vale per la stampa e per STAMPA TUTTO.", "Vertical: the sheet turns on the long edge, like a book. Horizontal: on the short edge, like a calendar. It applies to printing and to PRINT ALL.")).weak().small());
+                            } else {
+                                ui.label(RichText::new(t("Questa stampante non riporta il fronte/retro nella coda: si imposta nelle opzioni della stampante (o nel suo driver).", "This printer does not report duplex in the queue: set it in the printer options (or in its driver).")).weak().small());
+                            }
                         });
                         ui.group(|ui| {
                             let titolo_pagine = if lang::english() { format!("Page range · {n} in total") } else { format!("Intervallo pagine · {n} totali") };
@@ -2139,10 +2202,11 @@ fn resize_grips(ctx: &egui::Context) {
     }
 }
 
-/// Opzioni della coda CUPS dentro la finestra di stampa (macOS/Linux): fronte/retro,
-/// vassoio, qualita', colore... Si salvano in `drv_mode` per quella stampante.
+/// Opzioni della coda CUPS dentro la finestra di stampa (macOS/Linux): vassoio,
+/// qualita', colore... Si salvano in `drv_mode` per quella stampante. Il fronte/retro,
+/// che nella finestra Stampa ha il suo riquadro, si omette quando `skip_duplex` e' vero.
 #[cfg(not(windows))]
-fn cups_options(ui: &mut egui::Ui, printer: &str, drv_printer: &mut String, drv_mode: &mut String) {
+fn cups_options(ui: &mut egui::Ui, printer: &str, drv_printer: &mut String, drv_mode: &mut String, skip_duplex: bool) {
     if printer.is_empty() {
         ui.label(RichText::new(t("Scegli prima una stampante", "Choose a printer first")).weak());
         return;
@@ -2161,6 +2225,7 @@ fn cups_options(ui: &mut egui::Ui, printer: &str, drv_printer: &mut String, drv_
     let mut saved = spool::saved(if raw.is_empty() { None } else { Some(&raw) });
     let mut changed = false;
     for o in &opts {
+        if skip_duplex && (o.key.eq_ignore_ascii_case("sides") || o.key.eq_ignore_ascii_case("Duplex")) { continue; }
         let cur = saved.iter().find(|(k, _)| *k == o.key).map(|(_, v)| v.clone()).unwrap_or_else(|| o.current.clone());
         ui.horizontal(|ui| {
             ui.label(format!("{}:", o.label));
@@ -2672,6 +2737,12 @@ impl eframe::App for App {
                             let nup_txt = if nup > 1 { if lang::english() { format!(" · {nup} per sheet") } else { format!(" · {nup} su 1") } } else { String::new() };
                             extra += &nup_txt;
                             if st.poster { let (c, r) = st.poster_grid(); extra += &format!(" · poster {c}x{r}"); }
+                            extra += match st.duplex {
+                                Duplex::Queue => "",
+                                Duplex::Off => if lang::english() { " · front only" } else { " · solo fronte" },
+                                Duplex::Long => if lang::english() { " · duplex vertical" } else { " · fronte/retro verticale" },
+                                Duplex::Short => if lang::english() { " · duplex horizontal" } else { " · fronte/retro orizzontale" },
+                            };
                             ui.label(RichText::new(extra).weak().small());
                         }
                         ui.horizontal(|ui| {

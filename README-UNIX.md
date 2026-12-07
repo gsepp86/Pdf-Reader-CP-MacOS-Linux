@@ -1,7 +1,21 @@
 # PDF Reader CP per macOS e Linux
 
-Port della versione Windows 3.12: stesso programma (egui + PDFium), stesso look, con stampa
-funzionante su macOS e Linux.
+Port della versione Windows 3.12 con in più il fronte/retro nella finestra di stampa: stesso
+programma (egui + PDFium), stesso look, con stampa funzionante su macOS e Linux.
+
+## Novità della 3.13
+
+- **Fronte/retro (duplex) nella finestra Stampa**: nuovo riquadro **Fronte/retro (duplex)**
+  con le scelte **Come la stampante**, **Solo fronte**, **Verticale (lato lungo)** e
+  **Orizzontale (lato corto)**. Verticale gira il foglio sul lato lungo (come un libro),
+  orizzontale sul lato corto (come un calendario). Il programma usa l'opzione che la coda
+  CUPS riporta (`sides` con le stampanti IPP Everywhere, `Duplex` con i driver PPD), quindi
+  vale senza aprire il pannello della stampante.
+- La scelta vale per **Stampa…**, **Stampa subito** e **STAMPA TUTTO / A GRUPPO**, si vede
+  nel riepilogo della stampa subito e viene ricordata, come le altre impostazioni di stampa.
+- Se la stampante non riporta il fronte/retro nella coda, la finestra lo dice e resta il
+  tasto **Opzioni stampante (CUPS)…** per le altre opzioni.
+- Versione del programma portata alla 3.13.
 
 ## Novità della 3.12
 
@@ -76,6 +90,10 @@ le opzioni della coda (fronte/retro, vassoio, qualita', colore, finitura...) son
 finche' non si apre il tasto, cosi' la finestra **Stampa** resta compatta. Le scelte valgono
 per il lavoro inviato e vengono ricordate per quella stampante. Nessun comando da digitare.
 
+Il **fronte/retro** ha anche un riquadro suo, **Fronte/retro (duplex)**, con le scelte **Come
+la stampante**, **Solo fronte**, **Verticale (lato lungo)** e **Orizzontale (lato corto)**:
+non serve cercare l'opzione fra quelle della coda.
+
 CUPS resta il servizio di stampa del sistema (e' cosi' su Linux e su macOS): il programma
 non lo evita, ma non richiede piu' di usare il terminale. Se CUPS non e' installato, la
 finestra lo dice all'inizio del lavoro invece di fallire in silenzio.
@@ -107,10 +125,10 @@ finestra lo dice all'inizio del lavoro invece di fallire in silenzio.
 
 Lo script scarica PDFium da `bblanchon/pdfium-binaries`, compila in release e crea:
 
-- Linux (glibc): `dist/PDFReaderCP_3.12_amd64.deb`, `dist/PDFReaderCP-3.12-linux-x64.tar.gz`
-  e `dist/PDFReaderCP-3.12-x86_64.pkg.tar.zst` (Arch)
-- Linux (musl): `dist/PDFReaderCP_3.12_amd64.apk` (Alpine), compilato con `pdfium-linux-musl-x64`
-- macOS: `dist/PDFReaderCP-3.12-macos-universal.dmg` (installer), `dist/PDFReaderCP-3.12-macos-universal.pkg` (installer) e `dist/PDFReaderCP-3.12-macos-universal.zip` (app da scompattare)
+- Linux (glibc): `dist/PDFReaderCP_3.13_amd64.deb`, `dist/PDFReaderCP-3.13-linux-x64.tar.gz`
+  e `dist/PDFReaderCP-3.13-x86_64.pkg.tar.zst` (Arch)
+- Linux (musl): `dist/PDFReaderCP_3.13_amd64.apk` (Alpine), compilato con `pdfium-linux-musl-x64`
+- macOS: `dist/PDFReaderCP-3.13-macos-universal.dmg` (installer), `dist/PDFReaderCP-3.13-macos-universal.pkg` (installer) e `dist/PDFReaderCP-3.13-macos-universal.zip` (app da scompattare)
 
 Dipendenze per compilare su Linux:
 
@@ -128,12 +146,12 @@ sui sistemi con CUPS.
 **macOS (Intel e Apple Silicon, macOS 10.13 o successivo, Monterey compresa)** — in tutti
 i modi l'app finisce in *Applicazioni*.
 
-**1. `.pkg` (consigliato)** — doppio clic su `PDFReaderCP-3.12-macos-universal.pkg` e segui
+**1. `.pkg` (consigliato)** — doppio clic su `PDFReaderCP-3.13-macos-universal.pkg` e segui
 l'installazione. Il pacchetto installa l'app **e toglie la quarantena**, quindi l'app si
 apre subito. Se macOS blocca il pacchetto stesso (*sviluppatore non identificato*):
 *Impostazioni di Sistema > Privacy e sicurezza > Apri comunque*, una volta sola.
 
-**2. `.dmg`** — apri `PDFReaderCP-3.12-macos-universal.dmg` e trascina `PDFReaderCP` nel
+**2. `.dmg`** — apri `PDFReaderCP-3.13-macos-universal.dmg` e trascina `PDFReaderCP` nel
 collegamento *Applications* (Applicazioni); poi espelli l'immagine. Al primo avvio:
 
 - **macOS 12 Monterey e precedenti**: clic destro sull'app > **Apri** > **Apri**.
@@ -145,7 +163,7 @@ collegamento *Applications* (Applicazioni); poi espelli l'immagine. Al primo avv
 
 ```bash
 curl -L -o /tmp/pcrp.zip \
-  https://github.com/gsepp86/Pdf-Reader-CP-MacOS-Linux/releases/latest/download/PDFReaderCP-3.12-macos-universal.zip
+  https://github.com/gsepp86/Pdf-Reader-CP-MacOS-Linux/releases/latest/download/PDFReaderCP-3.13-macos-universal.zip
 unzip -q /tmp/pcrp.zip -d /Applications
 ```
 
@@ -159,7 +177,7 @@ funziona; i tre modi qui sopra servono a superare quell'avviso.
 **Linux (.deb)**
 
 ```bash
-sudo dpkg -i PDFReaderCP_3.12_amd64.deb
+sudo dpkg -i PDFReaderCP_3.13_amd64.deb
 sudo apt -f install   # solo se mancano dipendenze
 ```
 
@@ -169,13 +187,13 @@ nella stessa cartella.
 **Arch Linux (.pkg.tar.zst)**
 
 ```bash
-sudo pacman -U PDFReaderCP_3.12_x86_64.pkg.tar.zst
+sudo pacman -U PDFReaderCP_3.13_x86_64.pkg.tar.zst
 ```
 
 **Alpine Linux (.apk)** — pacchetto compilato contro musl:
 
 ```bash
-sudo apk add --allow-untrusted ./PDFReaderCP_3.12_amd64.apk
+sudo apk add --allow-untrusted ./PDFReaderCP_3.13_amd64.apk
 ```
 
 Il `.apk` e' senza firma (non c'e' una chiave Alpine pubblicata): `--allow-untrusted` serve
