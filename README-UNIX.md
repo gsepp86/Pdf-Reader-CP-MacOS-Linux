@@ -92,7 +92,8 @@ per il lavoro inviato e vengono ricordate per quella stampante. Nessun comando d
 
 Il **fronte/retro** ha anche un riquadro suo, **Fronte/retro (duplex)**, con le scelte **Come
 la stampante**, **Solo fronte**, **Verticale (lato lungo)** e **Orizzontale (lato corto)**:
-non serve cercare l'opzione fra quelle della coda.
+non serve cercare l'opzione fra quelle della coda. **Solo fronte** stampa su un lato solo; se il
+driver della stampante non riporta un valore per il lato singolo, resta come e' impostata la coda.
 
 CUPS resta il servizio di stampa del sistema (e' cosi' su Linux e su macOS): il programma
 non lo evita, ma non richiede piu' di usare il terminale. Se CUPS non e' installato, la
