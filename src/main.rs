@@ -1,4 +1,4 @@
-// PDF Reader CP 3.13.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Reader CP 3.15.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
 use pdfium_render::prelude::*;
@@ -87,7 +87,7 @@ impl PrintPrefs {
 struct Settings { lang: Lang, printer: String, copies: u32, collate: bool, sel: PageSel, custom: String, except: String, scale: ScaleMode, pct: u32, shift_x: f32, shift_y: f32, rotate: bool, center: bool, nup: u32, border: bool, color: ColorMode, bright: i32, contrast: i32, satur: i32, invert: bool, drv_printer: String, drv_mode: String, duplex: Duplex, background: bool, start_max: bool, start_pan: bool, fit_page: bool, ask_copies: bool, quick_ask: bool, start_mode: StartMode, reset_std: bool, use_driver_defaults: bool, pdf_text: bool, poster: bool, poster_cols: u32, poster_rows: u32, poster_ov: f32, mine: PrintPrefs, tabs_pin: bool, thumbs: bool, facing: bool }
 impl Default for Settings {
     fn default() -> Self {
-        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), except: String::new(), scale: ScaleMode::Fit, pct: 100, shift_x: 0.0, shift_y: 0.0, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, satur: 0, invert: false, drv_printer: String::new(), drv_mode: String::new(), duplex: Duplex::Queue, background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, quick_ask: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, pdf_text: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false, facing: false }
+        Self { lang: Lang::It, printer: String::new(), copies: 1, collate: true, sel: PageSel::All, custom: "1-".into(), except: String::new(), scale: ScaleMode::Actual, pct: 100, shift_x: 0.0, shift_y: 0.0, rotate: true, center: true, nup: 1, border: true, color: ColorMode::Color, bright: 0, contrast: 0, satur: 0, invert: false, drv_printer: String::new(), drv_mode: String::new(), duplex: Duplex::Queue, background: false, start_max: true, start_pan: false, fit_page: false, ask_copies: true, quick_ask: true, start_mode: StartMode::Last, reset_std: true, use_driver_defaults: true, pdf_text: true, poster: false, poster_cols: 2, poster_rows: 2, poster_ov: 5.0, mine: PrintPrefs::default(), tabs_pin: false, thumbs: false, facing: false }
     }
 }
 impl Settings {
@@ -112,9 +112,10 @@ impl Settings {
         }
         if self.reset_std {
             self.nup = 1; self.sel = PageSel::All; self.custom = "1-".into(); self.except.clear();
-            self.scale = ScaleMode::Fit; self.pct = 100; self.collate = true;
+            // «Dimensioni reali (100%)»: la stampa non deve alterare la formattazione delle pagine
+            self.scale = ScaleMode::Actual; self.pct = 100; self.collate = true;
             self.shift_x = 0.0; self.shift_y = 0.0;
-            self.duplex = Duplex::Queue; // fronte/retro come e' impostato nella stampante
+            // il fronte/retro segue la stampante: lo allinea sync_duplex_from_printer()
         }
     }
 
@@ -590,7 +591,7 @@ fn latest_release() -> (String, String) {
     else { (format!("Hai gia' la versione piu' recente ({cur})"), page) }
 }
 
-/// Versione mostrata all'utente (3.13.0), la stessa dichiarata in Cargo.toml.
+/// Versione mostrata all'utente (3.15.0), la stessa dichiarata in Cargo.toml.
 fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -686,6 +687,14 @@ mod spool {
         pub nup: Option<u32>,
     }
 
+    /// Fronte/retro impostato nella stampante: su Windows si legge dal DEVMODE del driver,
+    /// quindi qui non serve (la finestra di stampa mostra gia' le impostazioni del driver).
+    #[allow(dead_code)]
+    #[derive(Clone, Copy, PartialEq)]
+    pub enum DuplexDefault { Off, Long, Short }
+    #[allow(dead_code)]
+    pub fn duplex_default(_: &str) -> Option<DuplexDefault> { None }
+
     pub fn defaults(printer: &str) -> Defaults {
         let mut d = Defaults::default();
         unsafe {
@@ -751,9 +760,10 @@ struct Doc { id: u64, pdf: PdfDocument<'static>, path: PathBuf, name: String, si
 #[derive(PartialEq, Clone, Copy)]
 enum Tab { Home, Doc(usize) }
 type PvKey = (u64, ColorMode, i32, i32, i32, bool); // versione del foglio + colore + chiaro/scuro + contrasto + colori + inversione
-// versione del foglio: (\u2026, poster, spostamento X/Y in decimi di mm). Le tuple con PartialEq
-// arrivano a 12 elementi: poster e spostamento stanno nello stesso campo.
-type RawKey = (usize, usize, PageSel, (String, String), u32, bool, ScaleMode, u32, bool, bool, (i32, i32), (bool, (u32, u32), f32, (i32, i32)));
+/// Chiave dell'anteprima grezza: cambia quando il foglio va ricomposto. Nell'ultima tupla, dopo
+/// posizione poster e spostamento, c'e' il fronte/retro orizzontale: cosi' l'anteprima si ruota
+/// appena si sceglie Orizzontale.
+type RawKey = (usize, usize, PageSel, (String, String), u32, bool, ScaleMode, u32, bool, bool, (i32, i32), (bool, (u32, u32), f32, (i32, i32), bool));
 /// Carattere del testo di una pagina: unicode + riquadro [sinistra, basso, destra, alto] in punti PDF.
 struct TCh { c: char, r: [f32; 4] }
 /// Selezione di testo: documento, pagina, indice del primo e dell'ultimo carattere.
@@ -1110,7 +1120,26 @@ impl App {
         if let Some(c) = d.copies { self.draft.copies = c.clamp(1, 99); }
         if let Some(n) = d.nup { if NUPS.contains(&n) { self.draft.nup = n; } }
         self.paper_key = (String::new(), String::new()); // la carta si rilegge dal driver
+        self.sync_duplex_from_printer(true);
         self.drv_seen = p;
+    }
+
+    /// Allinea il fronte/retro a come e' impostata la stampante: la coda CUPS su macOS/Linux
+    /// (valore attivo di `sides`/`Duplex`), il driver su Windows. Cosi' il programma non forza
+    /// mai una sola facciata, ne' nella finestra di stampa ne' con «Stampa subito».
+    /// `draft` = true aggiorna la finestra di stampa, false le impostazioni di «Stampa subito».
+    fn sync_duplex_from_printer(&mut self, draft: bool) {
+        let printer = if draft { self.draft.printer.clone() } else { self.st.printer.clone() };
+        if printer.is_empty() { return; }
+        let d = match spool::duplex_default(&printer) {
+            Some(spool::DuplexDefault::Off) => Some(Duplex::Off),
+            Some(spool::DuplexDefault::Long) => Some(Duplex::Long),
+            Some(spool::DuplexDefault::Short) => Some(Duplex::Short),
+            None => None, // la stampante non dichiara il fronte/retro: non si cambia nulla
+        };
+        if let Some(d) = d {
+            if draft { self.draft.duplex = d; } else { self.st.duplex = d; }
+        }
     }
 
     /// Prepara la stampa a gruppo: `items` sono (id scheda, pagina) nell'ordine voluto. Le pagine
@@ -1546,13 +1575,15 @@ impl App {
         else if change { // porta alle impostazioni di stampa: li' "STAMPA TUTTO" stampa tutte le schede con le nuove impostazioni
             self.show_pall = false;
             if !matches!(self.tab, Tab::Doc(_)) { self.tab = Tab::Doc(0); }
-            self.show_print = true; self.draft = self.st.clone(); self.prev = 0; self.pv = None; self.pv_raw = None; self.pa_mode = true;
+            self.show_print = true; self.draft = self.st.clone(); self.sync_duplex_from_printer(true); self.prev = 0; self.pv = None; self.pv_raw = None; self.pa_mode = true;
         }
         else if cancel || !open { self.show_pall = false; }
     }
 
     /// Stampa subito la scheda indicata; con piu' di una copia chiede conferma.
     fn print_one(&mut self, di: usize) {
+        // anche «Stampa subito» segue il fronte/retro della stampante, come la finestra di stampa
+        self.sync_duplex_from_printer(false);
         let c = self.st.copies;
         if c > 1 && self.st.ask_copies && !confirm(t("Stampa", "Print"), &if lang::english() { format!("Are you sure you want to print {c} copies of this file?\n\n{}", self.docs[di].name) } else { format!("Sicuro di voler stampare {c} copie del file?\n\n{}", self.docs[di].name) }) { return; }
         self.print_docs(&[di], false);
@@ -1722,9 +1753,12 @@ impl App {
         let prev = self.prev.min(sheets.saturating_sub(1));
         // anteprima: il foglio si ricompone solo se cambiano pagine/scala/carta; colore e chiaro/scuro si applicano al volo
         let d0 = &self.draft;
-        let rk: RawKey = (di, prev, d0.sel, (d0.custom.clone(), d0.except.clone()), d0.nup, d0.border, d0.scale, d0.pct, d0.rotate, d0.center, (self.paper.0 as i32, self.paper.1 as i32), (d0.poster, (d0.poster_cols, d0.poster_rows), d0.poster_ov, ((d0.shift_x * 10.0) as i32, (d0.shift_y * 10.0) as i32)));
+        let rk: RawKey = (di, prev, d0.sel, (d0.custom.clone(), d0.except.clone()), d0.nup, d0.border, d0.scale, d0.pct, d0.rotate, d0.center, (self.paper.0 as i32, self.paper.1 as i32), (d0.poster, (d0.poster_cols, d0.poster_rows), d0.poster_ov, ((d0.shift_x * 10.0) as i32, (d0.shift_y * 10.0) as i32), d0.duplex == Duplex::Short));
         if self.pv_raw.as_ref().map(|r| &r.0) != Some(&rk) {
             self.pv_gen += 1;
+            // fronte/retro orizzontale (lato corto): l'anteprima del foglio si ruota di 90°,
+            // cosi' si vede subito come la pagina si presenta sul foglio
+            let orizz = self.draft.duplex == Duplex::Short;
             self.pv_raw = pages.chunks(nup).nth(prev / per)
                 .and_then(|chunk| if self.draft.poster {
                     let (cols, _rows) = self.draft.poster_grid();
@@ -1733,7 +1767,7 @@ impl App {
                 } else {
                     compose(&self.pdfium, &self.docs[di], chunk, self.paper, &self.draft, 1.5, false)
                 })
-                .map(|(w, h, b)| (rk, w, h, b));
+                .map(|(w, h, b)| if orizz { let (w, h, b) = rot90(w, h, &b); (rk, w, h, b) } else { (rk, w, h, b) });
         }
         let tk: PvKey = (self.pv_gen, self.draft.color, self.draft.bright, self.draft.contrast, self.draft.satur, self.draft.invert);
         if self.pv.as_ref().map(|p| &p.0) != Some(&tk) {
@@ -1827,12 +1861,14 @@ impl App {
                                 ui.label(RichText::new(t("Scegli prima una stampante", "Choose a printer first")).weak());
                             } else if spool::has_duplex(&self.draft.printer) {
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.radio_value(&mut self.draft.duplex, Duplex::Queue, t("Come la stampante", "As the printer"));
-                                    ui.radio_value(&mut self.draft.duplex, Duplex::Off, t("Solo fronte", "Front only"));
-                                    ui.radio_value(&mut self.draft.duplex, Duplex::Long, t("Verticale (lato lungo)", "Vertical (long edge)"));
-                                    ui.radio_value(&mut self.draft.duplex, Duplex::Short, t("Orizzontale (lato corto)", "Horizontal (short edge)"));
+                                    ui.radio_value(&mut self.draft.duplex, Duplex::Off, t("Solo fronte", "Front only"))
+                                        .on_hover_text(t("Stampa una sola facciata", "Prints one side only"));
+                                    ui.radio_value(&mut self.draft.duplex, Duplex::Long, t("Verticale (lato lungo)", "Vertical (long edge)"))
+                                        .on_hover_text(t("Fronte/retro verticale: il foglio si gira sul lato lungo, come un libro", "Vertical duplex: the sheet turns on the long edge, like a book"));
+                                    ui.radio_value(&mut self.draft.duplex, Duplex::Short, t("Orizzontale (lato corto)", "Horizontal (short edge)"))
+                                        .on_hover_text(t("Fronte/retro orizzontale: il foglio si gira sul lato corto, come un calendario", "Horizontal duplex: the sheet turns on the short edge, like a calendar"));
                                 });
-                                ui.label(RichText::new(t("Verticale: il foglio si gira sul lato lungo, come un libro. Orizzontale: sul lato corto, come un calendario. Vale per la stampa e per STAMPA TUTTO.", "Vertical: the sheet turns on the long edge, like a book. Horizontal: on the short edge, like a calendar. It applies to printing and to PRINT ALL.")).weak().small());
+                                ui.label(RichText::new(t("All'apertura il pulsante è già spuntato secondo come è impostata la stampante (coda CUPS): la scelta resta modificabile a mano e vale per la stampa, per «Stampa subito» e per STAMPA TUTTO. Con Orizzontale l'anteprima è ruotata di 90°.", "When the window opens the button is already selected according to the printer setting (CUPS queue): you can still change it by hand and it applies to printing, to Print now and to PRINT ALL. With Horizontal the preview is rotated by 90°.")).weak().small());
                             } else {
                                 ui.label(RichText::new(t("Questa stampante non riporta il fronte/retro nella coda: si imposta nelle opzioni della stampante (o nel suo driver).", "This printer does not report duplex in the queue: set it in the printer options (or in its driver).")).weak().small());
                             }
@@ -1990,26 +2026,35 @@ impl App {
                 ui.vertical(|ui| {
                     let (pw, ph) = self.paper;
                     let mm = |p: f32| (p / 72.0 * 25.4).round() as i32;
+                    // fronte/retro orizzontale (lato corto): il foglio mostrato e' ruotato di 90°
+                    let orizz = self.draft.duplex == Duplex::Short;
+                    let (uw, uh) = if orizz { (ph, pw) } else { (pw, ph) };
                     ui.label(if lang::english() { format!("Paper: {} × {} mm", mm(pw), mm(ph)) } else { format!("Carta: {} × {} mm", mm(pw), mm(ph)) });
-                    let k = (300.0 / pw).min(424.0 / ph);
+                    if orizz {
+                        ui.label(RichText::new(t("Anteprima ruotata: fronte/retro orizzontale (lato corto)", "Rotated preview: horizontal duplex (short edge)")).weak().small());
+                    }
+                    let k = (300.0 / uw).min(424.0 / uh);
                     // con «Proporzione personalizzata» l'anteprima si trascina (o si clicca) per
                     // spostare la pagina di X/Y mm sul foglio
                     let can_shift = !self.draft.poster && self.draft.nup == 1 && self.draft.scale == ScaleMode::Custom;
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(pw * k, ph * k), if can_shift { egui::Sense::click_and_drag() } else { egui::Sense::hover() });
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(uw * k, uh * k), if can_shift { egui::Sense::click_and_drag() } else { egui::Sense::hover() });
                     if can_shift {
                         if resp.dragged() {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                             let d = ui.input(|i| i.pointer.delta());
-                            self.draft.shift_x = (self.draft.shift_x + d.x / k * 25.4 / 72.0).clamp(-300.0, 300.0);
-                            self.draft.shift_y = (self.draft.shift_y + d.y / k * 25.4 / 72.0).clamp(-300.0, 300.0);
+                            // con l'anteprima ruotata gli assi sono scambiati: lo spostamento segue il foglio
+                            let (dx, dy) = if orizz { (d.y, -d.x) } else { (d.x, d.y) };
+                            self.draft.shift_x = (self.draft.shift_x + dx / k * 25.4 / 72.0).clamp(-300.0, 300.0);
+                            self.draft.shift_y = (self.draft.shift_y + dy / k * 25.4 / 72.0).clamp(-300.0, 300.0);
                         } else if resp.hovered() {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                         }
                         if resp.clicked() {
                             if let Some(pos) = resp.interact_pointer_pos() { // clic: la pagina si centra nel punto scelto
                                 let c = rect.center();
-                                self.draft.shift_x = ((pos.x - c.x) / k * 25.4 / 72.0).clamp(-300.0, 300.0);
-                                self.draft.shift_y = ((pos.y - c.y) / k * 25.4 / 72.0).clamp(-300.0, 300.0);
+                                let (dx, dy) = if orizz { (pos.y - c.y, -(pos.x - c.x)) } else { (pos.x - c.x, pos.y - c.y) };
+                                self.draft.shift_x = (dx / k * 25.4 / 72.0).clamp(-300.0, 300.0);
+                                self.draft.shift_y = (dy / k * 25.4 / 72.0).clamp(-300.0, 300.0);
                             }
                         }
                     }
@@ -2689,7 +2734,7 @@ impl eframe::App for App {
         // ---- azioni ----
         if o { self.pick(); }
         if let Some(i) = cur_doc.filter(|&i| i < self.docs.len()) {
-            if pd { self.show_print = true; self.draft = self.st.clone(); self.drv_seen.clear(); self.prev = 0; self.pv = None; self.pv_raw = None; }
+            if pd { self.show_print = true; self.draft = self.st.clone(); self.drv_seen.clear(); self.sync_duplex_from_printer(true); self.prev = 0; self.pv = None; self.pv_raw = None; }
             // stampa subito: si aspetta 3 secondi con il riepilogo, per poter annullare
             // (con l'avviso disattivato dalle prossime stampe la stampa parte subito)
             if q {

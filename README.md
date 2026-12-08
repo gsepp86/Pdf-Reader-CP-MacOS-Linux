@@ -1,4 +1,4 @@
-# PDF Reader CP 3.13
+# PDF Reader CP 3.15
 
 **Lettore PDF avanzato con gestione multi-scheda e strumenti professionali di stampa.**
 
@@ -54,7 +54,7 @@ Una delle caratteristiche più complete di PDF Reader CP è il sistema di stampa
 - Anteprima dettagliata prima della stampa.
 - Numero di copie personalizzabile.
 - Stampa fascicolata o non fascicolata.
-- **Fronte/retro (duplex)** sul lato lungo (**verticale**, come un libro) o sul lato corto (**orizzontale**, come un calendario), oppure **come la stampante**.
+- **Fronte/retro (duplex)** sul lato lungo (**verticale**, come un libro), sul lato corto (**orizzontale**, come un calendario) o **solo fronte**: la scelta segue da sola le impostazioni della stampante (coda CUPS), sia nella finestra Stampa sia con **Stampa subito**, e con il fronte/retro orizzontale l'anteprima si ruota.
 - Intervallo di pagine personalizzato.
 - Modalità **Escludi**, per stampare tutte le pagine tranne quelle selezionate.
 - Possibilità di ripetere le pagine all'interno dello stesso intervallo.
@@ -186,6 +186,19 @@ Altri comandi sono disponibili direttamente nei menu e nelle barre degli strumen
 - Barra delle schede con scorrimento automatico quando necessario.
 - Interfaccia compatta e organizzata.
 - Finestra principale avviata ingrandita.
+
+## 🆕 Novità della versione 3.15
+- **Fronte/retro automatico anche con «Stampa subito»**: come nella finestra Stampa, la scelta segue le impostazioni della stampante e il programma non forza più una sola facciata. Se la coda CUPS stampa fronte/retro, **Stampa subito** stampa fronte/retro verticale o orizzontale secondo la stampante.
+- **Lettura del fronte/retro più affidabile**: il lato di rilegatura viene letto dall'opzione che la coda riporta (`sides` con le stampanti IPP Everywhere, `Duplex` con i driver PPD) anche quando il valore non compare fra quelli elencati nel pannello delle opzioni, così il pulsante giusto viene spuntato più spesso.
+- **Anteprima orizzontale già all'apertura**: se la stampante è impostata su fronte/retro orizzontale, aprendo la finestra Stampa il pulsante **Orizzontale** è già selezionato e l'anteprima è subito ruotata, senza doverlo scegliere a mano. La scelta si aggiorna a ogni apertura della finestra, cambiando stampante o modificando le opzioni della coda.
+- Versione del programma portata alla **3.15**, la stessa della versione Windows.
+
+## 🆕 Novità della versione 3.14
+- **Fronte/retro più semplice**: in **Stampa…**, nel riquadro **Fronte/retro (duplex)**, l'opzione **Come la stampante** è stata tolta. Restano **Solo fronte** (una sola facciata), **Verticale (lato lungo)** (come un libro) e **Orizzontale (lato corto)** (come un calendario).
+- **Scelta automatica dalla stampante**: aprendo la finestra di stampa il pulsante giusto è già spuntato in base a come è impostata la coda (fronte/retro orizzontale → **Orizzontale**, verticale → **Verticale**, una sola facciata → **Solo fronte**). Cambiando stampante o le opzioni della coda la scelta si aggiorna da sola; resta comunque modificabile a mano.
+- **Anteprima ruotata**: con il fronte/retro **Orizzontale** l'anteprima del foglio viene ruotata di 90°, così si vede subito come la pagina si presenta sul foglio.
+- **Dimensioni reali (100%) predefinite**: la scala di stampa parte da **Dimensioni reali (100%)** invece di «Adatta alla pagina», per mantenere invariata la formattazione delle pagine. Resta possibile scegliere «Adatta alla pagina» o «Proporzione personalizzata».
+- Versione del programma portata alla 3.14.
 
 ## 🆕 Novità della versione 3.13
 - **Fronte/retro (duplex) in orizzontale o verticale**: nella finestra **Stampa…** c'è il nuovo riquadro **Fronte/retro (duplex)** con le scelte **Come la stampante**, **Solo fronte**, **Verticale (lato lungo)** e **Orizzontale (lato corto)**. Verticale gira il foglio sul lato lungo, come un libro; orizzontale sul lato corto, come un calendario.

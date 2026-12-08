@@ -119,6 +119,34 @@ pub fn has_duplex(printer: &str) -> bool {
     duplex_opt(printer).is_some()
 }
 
+/// Fronte/retro attualmente impostato nella coda CUPS (il valore attivo di `sides`/`Duplex`).
+#[derive(Clone, Copy, PartialEq)]
+pub enum DuplexDefault {
+    Off,   // una sola facciata
+    Long,  // rilegatura sul lato lungo: verticale, come un libro
+    Short, // rilegatura sul lato corto: orizzontale, come un calendario
+}
+
+/// Legge il fronte/retro con cui la coda stampa adesso: serve a spuntare da solo il pulsante
+/// giusto nella finestra di stampa e a far seguire il fronte/retro anche a «Stampa subito»,
+/// così il programma non forza mai una sola facciata. `None` = la coda non lo dichiara.
+pub fn duplex_default(printer: &str) -> Option<DuplexDefault> {
+    const OFF: &[&str] = &["one-sided", "1-sided", "none", "off", "simplex"];
+    const LONG: &[&str] = &["two-sided-long-edge", "duplexnotumble", "duplexlongedge", "long-edge", "book"];
+    const SHORT: &[&str] = &["two-sided-short-edge", "duplextumble", "duplexshortedge", "short-edge", "calendar"];
+    let opt = duplex_opt(printer)?;
+    let cur = opt.current.trim().to_ascii_lowercase();
+    if OFF.iter().any(|v| *v == cur) {
+        Some(DuplexDefault::Off)
+    } else if LONG.iter().any(|v| *v == cur) {
+        Some(DuplexDefault::Long)
+    } else if SHORT.iter().any(|v| *v == cur) {
+        Some(DuplexDefault::Short)
+    } else {
+        None
+    }
+}
+
 /// Fronte/retro come lo accetta la coda: chiave e valore da passare a `lp -o`.
 /// `None` = solo fronte, `Some(true)` = rilegatura sul lato lungo (verticale, come
 /// un libro), `Some(false)` = lato corto (orizzontale, come un calendario).
