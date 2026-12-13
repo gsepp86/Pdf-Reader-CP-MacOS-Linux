@@ -905,7 +905,7 @@ struct App {
     st: Settings, draft: Settings, printers: Vec<String>,
     show_print: bool, prev: usize, pv: Option<(PvKey, egui::TextureHandle)>,
     msg: String, msg_at: Option<Instant>, logo: egui::TextureHandle, fs: bool, show_info: bool, scroll_tab: bool,
-    ipc: Option<std::sync::mpsc::Receiver<Ipc>>, started: bool, sel: Option<Sel>, paper: (f32, f32), paper_key: (String, String),
+    ipc: Option<std::sync::mpsc::Receiver<Ipc>>, started: bool, boot: u8, boot_frames: u8, sel: Option<Sel>, paper: (f32, f32), paper_key: (String, String),
     upd: Option<std::sync::mpsc::Receiver<(String, String)>>, upd_msg: String, upd_url: String,
     inst: Option<std::sync::mpsc::Receiver<InstMsg>>, inst_msg: String, // installazione diretta dell'ultima release
     pwd: Option<PwdAsk>,
@@ -946,7 +946,7 @@ impl App {
         detect_byte_order(pdfium);
         let start_pan = st.start_pan;
         let ipc = listener.map(|l| { let (tx, rx) = std::sync::mpsc::channel(); serve(l, tx, cc.egui_ctx.clone()); rx });
-        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, pall_spec: Vec::new(), drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, pdftask: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), inst: None, inst_msg: String::new(), pwd: None, cups_open: false, quick_wait: None };
+        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, pall_spec: Vec::new(), drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, pdftask: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), inst: None, inst_msg: String::new(), pwd: None, cups_open: false, quick_wait: None };
         #[cfg(target_os = "macos")]
         {
             mac_open::attach(cc.egui_ctx.clone());
@@ -2414,7 +2414,51 @@ impl eframe::App for App {
             self.started = true;
             #[cfg(target_os = "macos")]
             mac_menu::install(); // menu dell'app in italiano (AppKit lo crea in inglese)
-            if self.st.start_max && !self.st.background { ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)); } // si apre sempre ingrandita
+        }
+        // Avvio finestra (stessa correzione della versione Windows): lo stato puo' dire
+        // "ingrandita" mentre il rettangolo resta quello ridotto e spostato in basso, soprattutto
+        // con with_active(false) ("secondo piano"). Quindi non basta controllare `maximized`:
+        // si verifica anche che la larghezza reale copra quasi tutto il monitor e, se non e'
+        // cosi', si forza un ripristino+ingrandimento nei primi fotogrammi, anche in secondo
+        // piano. La dimensione minima si applica solo a finestra assestata: impostarla alla
+        // creazione, insieme a with_maximized, e' una delle cause del rettangolo sbagliato.
+        // Su Wayland posizione e stato possono non essere noti (None): in quel caso ci si fida
+        // dello stato e decide il compositor.
+        if self.boot < 3 {
+            self.boot_frames += 1;
+            ctx.request_repaint();
+            let (maxed, inner_w, monitor_w) = ctx.input(|i| {
+                let v = i.viewport();
+                (v.maximized, v.inner_rect.map(|r| r.width()), v.monitor_size.map(|s| s.x))
+            });
+            let really_max = maxed == Some(true) && match (inner_w, monitor_w) {
+                (Some(w), Some(m)) if m > 0.0 => w >= m * 0.92,
+                _ => true,
+            };
+            if !self.st.start_max || really_max {
+                if self.boot_frames >= 3 {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(800.0, 500.0)));
+                    self.boot = 3;
+                }
+            } else if self.boot == 0 && self.boot_frames >= 3 {
+                if maxed == Some(true) {
+                    // dice ingrandita ma il rettangolo e' quello ridotto: Maximized(true) da solo
+                    // sarebbe un no-op, serve prima ripristinare
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+                    self.boot = 1;
+                } else {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+                    self.boot = 2;
+                }
+                self.boot_frames = 0;
+            } else if self.boot == 1 && self.boot_frames >= 2 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+                self.boot = 2;
+                self.boot_frames = 0;
+            } else if self.boot == 2 && self.boot_frames >= 5 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(800.0, 500.0)));
+                self.boot = 3;
+            }
         }
         // PDF inviati da un secondo avvio del programma: si aprono qui, in nuove schede
         // controllo aggiornamenti: il risultato arriva dal thread che interroga GitHub
@@ -3138,17 +3182,36 @@ fn main() -> eframe::Result<()> {
     let listener = match single_instance(&args) { Ok(l) => l, Err(()) => return Ok(()) };
     let cfg0 = Settings::load();
     let icon = eframe::icon_data::from_png_bytes(ICON).expect("icona");
+    // Avvio finestra (stessa correzione della versione Windows): dimensione iniziale e minima
+    // insieme a with_maximized possono far aprire la finestra ridotta e spostata in basso, pur
+    // risultando "ingrandita" (peggio con with_active(false) per il secondo piano). Quindi si
+    // impostano solo quando NON deve partire ingrandita; la minima viene poi applicata nei
+    // primi fotogrammi, a finestra assestata (vedi `boot` in update). Se invece parte ridotta
+    // deve nascere centrata: senza `centered` il sistema la mette dove decide lui, piu' in
+    // basso (su Wayland la posizione la decide comunque il compositor).
     #[allow(unused_mut)] // `vp` si riassegna solo su macOS/Linux (app_id)
-    let mut vp = egui::ViewportBuilder::default().with_inner_size([1200.0, 760.0]).with_min_inner_size([800.0, 500.0]).with_maximized(cfg0.start_max).with_active(!cfg0.background)
+    let mut vp = egui::ViewportBuilder::default().with_maximized(cfg0.start_max).with_active(!cfg0.background)
         // su macOS si usano la barra del titolo e i pulsanti nativi della finestra (traffic lights:
         // chiudi, riduci a icona, ingrandisci/ridimensiona); sulle altre piattaforme la cornice
         // e' disegnata dal programma
         .with_decorations(cfg!(target_os = "macos"))
         .with_icon(icon).with_title("PDF Reader CP");
+    if !cfg0.start_max {
+        vp = vp.with_inner_size([1200.0, 760.0]).with_min_inner_size([800.0, 500.0]);
+    }
     #[cfg(unix)]
     {
         vp = vp.with_app_id("pdf-reader-cp"); // nome usato dal dock/launcher di Linux
     }
-    let opts = eframe::NativeOptions { viewport: vp, ..Default::default() };
+    let opts = eframe::NativeOptions {
+        viewport: vp,
+        // centrata solo da ridotta: con la finestra ingrandita eframe calcolerebbe comunque una
+        // posizione (su una dimensione presunta 800x600) che puo' spostare il rettangolo ingrandito
+        centered: !cfg0.start_max,
+        // se eframe ripristina posizione/dimensione salvate ignora with_maximized e il
+        // centraggio: la finestra deve sempre rispettare le scelte di avvio
+        persist_window: false,
+        ..Default::default()
+    };
     eframe::run_native("PDF Reader CP", opts, Box::new(move |cc| Ok(Box::new(App::new(cc, listener, args)))))
 }
