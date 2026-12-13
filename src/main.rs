@@ -1,4 +1,4 @@
-// PDF Reader CP 3.15.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Reader CP 3.16.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
 use pdfium_render::prelude::*;
@@ -591,7 +591,104 @@ fn latest_release() -> (String, String) {
     else { (format!("Hai gia' la versione piu' recente ({cur})"), page) }
 }
 
-/// Versione mostrata all'utente (3.15.0), la stessa dichiarata in Cargo.toml.
+// ---------- installazione diretta dell'ultima release (senza aprire il sito GitHub) ----------
+/// Indirizzo dell'API con l'ultima release pubblicata.
+const RELEASES_API: &str = "https://api.github.com/repos/gsepp86/Pdf-Reader-CP-MacOS-Linux/releases/latest";
+
+/// Avanzamento dell'installazione mostrato nella finestra Info.
+enum InstMsg {
+    Step(&'static str),
+    Done(Result<String, String>),
+}
+
+/// Estensioni dei pacchetti installabili su questo sistema, in ordine di preferenza.
+#[cfg(target_os = "macos")]
+fn asset_exts() -> &'static [&'static str] { &[".pkg", ".dmg"] }
+
+/// Linux: il pacchetto della distribuzione in uso (Arch, Alpine o Debian/Ubuntu).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn asset_exts() -> &'static [&'static str] {
+    if std::path::Path::new("/usr/bin/pacman").exists() { &[".pkg.tar.zst"] }
+    else if std::path::Path::new("/sbin/apk").exists() || std::path::Path::new("/usr/sbin/apk").exists() { &[".apk"] }
+    else { &[".deb"] }
+}
+
+#[cfg(not(any(target_os = "macos", unix)))]
+fn asset_exts() -> &'static [&'static str] { &[] }
+
+/// Legge un JSON da GitHub con curl (c'e' su macOS e Linux, non serve una libreria HTTP).
+fn curl_json(url: &str) -> Result<serde_json::Value, String> {
+    let out = std::process::Command::new("curl")
+        .args(["-sS", "-L", "-m", "15", "-H", "Accept: application/vnd.github+json", url])
+        .output()
+        .map_err(|_| t("curl non disponibile", "curl not available").to_string())?;
+    if !out.status.success() { return Err(t("Nessuna connessione a GitHub", "No connection to GitHub").into()); }
+    serde_json::from_slice(&out.stdout).map_err(|_| t("Risposta di GitHub non leggibile", "GitHub reply not readable").to_string())
+}
+
+/// Asset dell'ultima release da installare qui: (nome del file, indirizzo di download).
+fn pick_asset(v: &serde_json::Value) -> Option<(String, String)> {
+    let list: Vec<(String, String)> = v.get("assets")?.as_array()?.iter().filter_map(|a| {
+        Some((a.get("name")?.as_str()?.to_string(), a.get("browser_download_url")?.as_str()?.to_string()))
+    }).collect();
+    asset_exts().iter().find_map(|ext| list.iter().find(|(n, _)| n.ends_with(*ext)).cloned())
+}
+
+/// Scarica l'ultima release e ne avvia l'installazione, senza passare dal sito GitHub.
+fn install_latest(step: &dyn Fn(InstMsg)) -> Result<String, String> {
+    step(InstMsg::Step(t("Cerco l'ultima versione…", "Looking for the latest version…")));
+    let v = curl_json(RELEASES_API)?;
+    let tag = v.get("tag_name").and_then(|t| t.as_str()).unwrap_or("").trim_start_matches('v').to_string();
+    let (name, url) = pick_asset(&v).ok_or_else(|| t("Nessun pacchetto da installare per questo sistema", "No package to install for this system").to_string())?;
+    if !tag.is_empty() && !version_newer(&tag, app_version()) {
+        return Ok(t("Hai gia' l'ultima versione.", "You already have the latest version.").to_string());
+    }
+    let dir = std::env::temp_dir().join("PDFReaderCP-install");
+    let _ = std::fs::create_dir_all(&dir);
+    let file = dir.join(&name);
+    step(InstMsg::Step(t("Scarico il pacchetto…", "Downloading the package…")));
+    let out = std::process::Command::new("curl")
+        .args(["-sS", "-L", "--fail", "-m", "900", "-o"]).arg(&file).arg(&url)
+        .output().map_err(|_| t("curl non disponibile", "curl not available").to_string())?;
+    if !out.status.success() {
+        let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if lang::english() { format!("Download failed: {why}") } else { format!("Scaricamento non riuscito: {why}") });
+    }
+    step(InstMsg::Step(t("Avvio l'installazione…", "Starting the installation…")));
+    install_file(&file)
+}
+
+/// Avvia il pacchetto scaricato: installer di macOS oppure programma di installazione di Linux.
+#[cfg(target_os = "macos")]
+fn install_file(path: &std::path::Path) -> Result<String, String> {
+    // il .pkg installa l'app e toglie la quarantena; il .dmg apre la finestra con l'app da trascinare
+    let ok = std::process::Command::new("open").arg(path).status().map(|s| s.success()).unwrap_or(false);
+    if !ok { return Err(t("Non riesco ad aprire l'installer", "Cannot open the installer").to_string()); }
+    Ok(t("Installer aperto: segui la procedura, poi riapri PDF Reader CP.", "Installer opened: follow the steps, then open PDF Reader CP again.").into())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn install_file(path: &std::path::Path) -> Result<String, String> {
+    let p = path.to_string_lossy().to_string();
+    let cmd: Vec<&str> = if p.ends_with(".pkg.tar.zst") { vec!["pacman", "-U", "--noconfirm"] }
+        else if p.ends_with(".apk") { vec!["apk", "add", "--allow-untrusted"] }
+        else { vec!["apt-get", "install", "-y", "--allow-downgrades"] };
+    // pkexec apre la finestra della password: il pacchetto si installa come amministratore
+    let done = std::path::Path::new("/usr/bin/pkexec").exists()
+        && std::process::Command::new("pkexec").args(&cmd).arg(&p).status().map(|s| s.success()).unwrap_or(false);
+    if done { return Ok(t("Installazione completata: chiudi e riapri PDF Reader CP.", "Installation complete: close and open PDF Reader CP again.").into()); }
+    // senza pkexec si apre il programma di installazione della distribuzione
+    let opened = std::process::Command::new("xdg-open").arg(&p).status().map(|s| s.success()).unwrap_or(false);
+    if opened { return Ok(t("Programma di installazione aperto: conferma l'installazione, poi riapri PDF Reader CP.", "Installer opened: confirm the installation, then open PDF Reader CP again.").into()); }
+    Err(format!("{} {p}", t("Installazione non riuscita. Il pacchetto scaricato e' in", "Installation failed. The downloaded package is in")))
+}
+
+#[cfg(not(any(target_os = "macos", unix)))]
+fn install_file(_: &std::path::Path) -> Result<String, String> {
+    Err(t("Installazione automatica non disponibile su Windows", "Automatic installation is not available on Windows").to_string())
+}
+
+/// Versione mostrata all'utente (3.16.0), la stessa dichiarata in Cargo.toml.
 fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -810,6 +907,7 @@ struct App {
     msg: String, msg_at: Option<Instant>, logo: egui::TextureHandle, fs: bool, show_info: bool, scroll_tab: bool,
     ipc: Option<std::sync::mpsc::Receiver<Ipc>>, started: bool, sel: Option<Sel>, paper: (f32, f32), paper_key: (String, String),
     upd: Option<std::sync::mpsc::Receiver<(String, String)>>, upd_msg: String, upd_url: String,
+    inst: Option<std::sync::mpsc::Receiver<InstMsg>>, inst_msg: String, // installazione diretta dell'ultima release
     pwd: Option<PwdAsk>,
     pv_raw: Option<(RawKey, usize, usize, Vec<u8>)>, pv_gen: u64, last_size: (i32, i32), last_change: Instant,
     pan: bool, search: String, search_hit: Option<(usize, usize)>, search_focus: bool, jump: bool,
@@ -848,7 +946,7 @@ impl App {
         detect_byte_order(pdfium);
         let start_pan = st.start_pan;
         let ipc = listener.map(|l| { let (tx, rx) = std::sync::mpsc::channel(); serve(l, tx, cc.egui_ctx.clone()); rx });
-        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, pall_spec: Vec::new(), drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, pdftask: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), pwd: None, cups_open: false, quick_wait: None };
+        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, pall_spec: Vec::new(), drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, pdftask: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), inst: None, inst_msg: String::new(), pwd: None, cups_open: false, quick_wait: None };
         #[cfg(target_os = "macos")]
         {
             mac_open::attach(cc.egui_ctx.clone());
@@ -880,6 +978,21 @@ impl App {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(latest_release());
+            ctx.request_repaint();
+        });
+    }
+
+    /// Scarica e installa l'ultima release in un thread separato (l'interfaccia resta viva).
+    fn install_update(&mut self, ctx: &egui::Context) {
+        if self.inst.is_some() { return; }
+        self.inst_msg.clear();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.inst = Some(rx);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let step = |m: InstMsg| { let _ = tx.send(m); ctx.request_repaint(); };
+            let r = install_latest(&step);
+            let _ = tx.send(InstMsg::Done(r));
             ctx.request_repaint();
         });
     }
@@ -2312,6 +2425,20 @@ impl eframe::App for App {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => { self.upd_msg = "Controllo non riuscito".into(); }
             }
         }
+        // installazione diretta dell'ultima release: messaggi di avanzamento dal thread
+        if let Some(rx) = self.inst.take() {
+            let mut running = true;
+            while running {
+                match rx.try_recv() {
+                    Ok(InstMsg::Step(s)) => self.inst_msg = s.to_string(),
+                    Ok(InstMsg::Done(Ok(m))) => { self.inst_msg = m; running = false; }
+                    Ok(InstMsg::Done(Err(e))) => { self.inst_msg = e; running = false; }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => { running = false; if self.inst_msg.is_empty() { self.inst_msg = "Installazione non riuscita".into(); } }
+                }
+            }
+            if running { self.inst = Some(rx); ctx.request_repaint_after(Duration::from_millis(250)); }
+        }
         let msgs: Vec<Ipc> = self.ipc.as_ref().map(|r| r.try_iter().collect::<Vec<Ipc>>()).unwrap_or_default();
         if !msgs.is_empty() && !self.st.background { // in secondo piano: i file si aprono senza portare la finestra davanti
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -2915,6 +3042,15 @@ impl eframe::App for App {
                     }
                     if self.upd.is_some() { ui.spinner(); }
                     if !self.upd_msg.is_empty() { ui.label(RichText::new(&self.upd_msg).weak()); }
+                    ui.add_space(6.0);
+                    if ui.add_enabled(self.inst.is_none(), Button::new(RichText::new(t("Installa l'ultima versione", "Install the latest version")).strong()).min_size(Vec2::new(220.0, 32.0)))
+                        .on_hover_text(t("Scarica e installa l'ultima versione senza aprire il sito GitHub", "Downloads and installs the latest version without opening the GitHub website")).clicked() {
+                        self.install_update(ctx);
+                    }
+                    if self.inst.is_some() { ui.spinner(); }
+                    if !self.inst_msg.is_empty() {
+                        ui.scope(|ui| { ui.set_max_width(430.0); ui.label(RichText::new(&self.inst_msg).weak()); });
+                    }
                     if !self.upd_url.is_empty() { ui.hyperlink_to(t("Apri la pagina delle release", "Open the releases page"), self.upd_url.clone()); }
                 });
             });

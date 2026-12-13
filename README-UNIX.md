@@ -3,6 +3,15 @@
 Port della versione Windows 3.12 con in più il fronte/retro nella finestra di stampa: stesso
 programma (egui + PDFium), stesso look, con stampa funzionante su macOS e Linux.
 
+## Novità della 3.16
+
+- **Installazione diretta**: nella finestra **Info** il tasto **Installa l'ultima versione**
+  cerca l'ultima release, scarica il pacchetto di questo sistema (`.pkg`/`.dmg` su macOS,
+  `.deb`, `.pkg.tar.zst` o `.apk` su Linux) e avvia l'installazione: non serve passare dal
+  sito GitHub. Su Linux si usa `pkexec` (finestra della password) e, se manca, si apre il
+  programma di installazione della distribuzione.
+- Versione del programma portata alla 3.16.
+
 ## Novità della 3.15
 
 - **Fronte/retro (duplex) automatico**: il riquadro **Fronte/retro (duplex)** ha le scelte

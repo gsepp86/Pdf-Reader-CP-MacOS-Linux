@@ -1,4 +1,4 @@
-# PDF Reader CP 3.15
+# PDF Reader CP 3.16
 
 **Lettore PDF avanzato per Linux e macOS, con gestione multi-scheda e strumenti professionali di stampa.**
 Programma open source sviluppato da **Peppe CP con l'aiuto dell'intelligenza artificiale**, realizzato in **Rust** con interfaccia egui e motore PDFium.
@@ -9,7 +9,10 @@ Se vuoi contribuire al mio lavoro ti lascio in basso il pulsante per contribuire
 
 [![Donate via PayPal](https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal)](https://paypal.me/PeppeCP)
 
-## 🆕 Novità della versione 3.15
+## 🆕 Novità della versione 3.16
+- **Installazione diretta dall'app**: nella finestra **Info** c'è il nuovo tasto **Installa l'ultima versione**. Scarica il pacchetto giusto per il sistema (`.pkg` o `.dmg` su macOS, `.deb`, `.pkg.tar.zst` o `.apk` su Linux) e avvia l'installazione senza aprire il sito GitHub.
+
+## Novità della versione 3.15
 - **Fronte/retro automatico anche con «Stampa subito»**: la scelta segue la coda CUPS come nella finestra Stampa (fronte/retro verticale, orizzontale o solo fronte), senza forzare più una sola facciata.
 - **Lettura del fronte/retro più affidabile**: rileva il lato di rilegatura dalla coda (`sides` per IPP Everywhere, `Duplex` per i driver PPD) anche quando non compare tra i valori elencati nel pannello delle opzioni.
 - **Anteprima in orizzontale già all'apertura**: se la stampante è impostata su fronte/retro orizzontale, aprendo la finestra Stampa il pulsante **Orizzontale** è già selezionato e l'anteprima è già ruotata. La scelta si aggiorna a ogni apertura, al cambio stampante o alla modifica delle opzioni della coda.
