@@ -1,4 +1,4 @@
-# PDF Reader CP 3.17
+# PDF Reader CP 3.18
 
 ## Anteprima
 
@@ -16,6 +16,10 @@ Programma open source sviluppato da **Peppe CP con l'aiuto dell'intelligenza art
 Se vuoi contribuire al mio lavoro ti lascio in basso il pulsante per contribuire anche con una piccola donazione simbolica visto il tempo che ti farò risparmiare per stampare grossi quantitativi di pdf ;-)
 
 [![Donate via PayPal](https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal)](https://paypal.me/PeppeCP)
+
+## 🆕 Novità della versione 3.18
+- **Tastiera nelle finestre**: **Invio** conferma l'azione principale (per esempio Stampa), **Esc** annulla o chiude, **Tab** e **Maiusc+Tab** si spostano tra campi e pulsanti con il fuoco ben visibile. Invio non attiva mai da solo azioni distruttive; nei campi di testo su una riga conferma solo il campo, senza stampare.
+- Versione del programma portata alla 3.18.
 
 ## 🆕 Novità della versione 3.17
 - **STAMPA TUTTO più semplice**: finestra sobria con caratteri moderati; le copie che stanno per essere stampate sono in una sezione separata a sinistra e il **totale dei fogli** è in grande a destra, così si vede subito quanto verrà stampato.

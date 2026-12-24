@@ -3,6 +3,11 @@
 Port della versione Windows 3.12 con in più il fronte/retro nella finestra di stampa: stesso
 programma (egui + PDFium), stesso look, con stampa funzionante su macOS e Linux.
 
+## Novità della 3.18
+
+- **Tastiera nelle finestre**: **Invio** conferma l'azione principale (per esempio Stampa), **Esc** annulla o chiude, **Tab** e **Maiusc+Tab** si spostano tra campi e pulsanti con il fuoco ben visibile. Invio non attiva mai da solo azioni distruttive; nei campi di testo su una riga conferma solo il campo, senza stampare.
+- Versione del programma portata alla 3.18.
+
 ## Novità della 3.17
 
 - **STAMPA TUTTO più semplice**: finestra sobria con caratteri moderati; le copie che stanno per essere stampate sono in una sezione separata a sinistra e il **totale dei fogli** è in grande a destra, così si vede subito quanto verrà stampato.

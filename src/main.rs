@@ -1,4 +1,4 @@
-// PDF Reader CP 3.17.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Reader CP 3.18.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
 use pdfium_render::prelude::*;
@@ -780,7 +780,7 @@ fn install_file(_: &std::path::Path) -> Result<String, String> {
     Err(t("Installazione automatica non disponibile su Windows", "Automatic installation is not available on Windows").to_string())
 }
 
-/// Versione mostrata all'utente (3.17.0), la stessa dichiarata in Cargo.toml.
+/// Versione mostrata all'utente (3.18.0), la stessa dichiarata in Cargo.toml.
 fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -1181,6 +1181,112 @@ struct GroupJob {
 /// L'attesa e l'avviso si tolgono con NON MOSTRARE PIU' nella finestrella o in Impostazioni > Stampa.
 struct QuickWait { at: Instant, id: u64 }
 
+// ---------- Invio / Esc / Tab nei dialoghi (stesso comportamento nelle tre varianti) ----------
+// Regole comuni:
+// - il dialogo si apre col fuoco sul pulsante principale (rosso; Annulla se l'azione
+//   principale sarebbe distruttiva, es. chiudere senza salvare): Invio lo attiva subito;
+// - se il fuoco e' su un altro controllo, Invio/Spazio attivano quel controllo (egui)
+//   e NON anche l'azione principale: niente doppie azioni. In un campo di testo su una
+//   riga Invio conferma solo il campo (non stampa/salva); nel multilinea va a capo;
+// - senza fuoco su nessun controllo, Invio attiva l'azione principale;
+// - Esc annulla/chiude il dialogo in cima; se e' aperto un elenco (stampante, menu)
+//   Esc chiude solo l'elenco e Invio sceglie la voce, il dialogo resta aperto;
+// - Tab/Maiusc+Tab girano solo dentro il dialogo (primo <-> ultimo controllo),
+//   nell'ordine in cui i controlli sono disegnati; il fuoco si vede dal bordo scuro.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dlg { Pwd, Pall, Cfg, Print, Info }
+#[derive(Default)]
+struct DlgFocus {
+    seen: Option<Dlg>,                 // dialogo in cima al fotogramma precedente (fuoco iniziale)
+    pending: Option<(Dlg, egui::Id)>,  // fuoco da dare al prossimo fotogramma (giro Tab ai bordi)
+    frame_focused: Option<egui::Id>,   // fuoco a inizio fotogramma, prima che egui lo sposti
+}
+struct DlgKeys { enter: bool, esc: bool, tab: i8, focused: Option<egui::Id>, just_opened: bool }
+
+/// Decide Invio/Esc/Tab del dialogo dagli eventi del fotogramma (funzione pura, testata sotto).
+/// Invio vale come azione principale solo senza fuoco su un controllo e senza elenchi aperti:
+/// altrimenti lo usa gia' il controllo col fuoco (pulsante, campo, elenco) e sarebbe doppio.
+fn dlg_decide(events: &[egui::Event], focused: Option<egui::Id>, popup: bool) -> (bool, bool, i8) {
+    let (mut enter, mut esc, mut tab) = (false, false, 0i8);
+    for e in events {
+        if let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = e {
+            let plain = !modifiers.command && !modifiers.ctrl && !modifiers.alt && !modifiers.shift;
+            match key {
+                // niente ripetizione: tenere premuto Invio/Esc non conferma/annulla due volte
+                egui::Key::Enter if plain && !repeat => enter = true,
+                egui::Key::Escape if plain && !repeat => esc = true,
+                // Ctrl+Tab cambia scheda, non deve anche spostare il fuoco nel dialogo
+                egui::Key::Tab if !modifiers.command && !modifiers.ctrl && !modifiers.alt => {
+                    tab = if modifiers.shift { -1 } else { 1 };
+                }
+                _ => {}
+            }
+        }
+    }
+    (enter && focused.is_none() && !popup, esc && !popup, if popup { 0 } else { tab })
+}
+
+/// Sense clic/trascina senza fuoco da tastiera: aree di trascinamento, pagina e anteprime
+/// non devono rubare il Tab (li' il fuoco sarebbe invisibile e Invio non farebbe nulla di chiaro).
+fn sense_no_focus(click: bool, drag: bool) -> egui::Sense {
+    egui::Sense { click, drag, focusable: false }
+}
+
+impl App {
+    /// Dialogo in cima: l'ultimo disegnato. Solo lui riceve Invio/Esc/Tab, gli altri sotto no.
+    fn top_dlg(&self) -> Option<Dlg> {
+        if self.show_info { Some(Dlg::Info) }
+        else if self.pwd.is_some() { Some(Dlg::Pwd) }
+        else if self.show_print { Some(Dlg::Print) }
+        else if self.show_cfg { Some(Dlg::Cfg) }
+        else if self.show_pall { Some(Dlg::Pall) }
+        else { None }
+    }
+    fn dlg_open(&self) -> bool { self.top_dlg().is_some() }
+
+    /// Tasti del dialogo per questo fotogramma; da chiamare prima di disegnarlo.
+    fn dlg_keys(&mut self, ctx: &egui::Context, dlg: Dlg) -> DlgKeys {
+        let focused = self.dlg_focus.frame_focused;
+        // inerte solo se sopra c'e' un altro dialogo; se top_dlg e' None questo dialogo
+        // e' comunque aperto (password/testo vengono tolti dallo stato mentre si disegnano)
+        if matches!(self.top_dlg(), Some(top) if top != dlg) {
+            return DlgKeys { enter: false, esc: false, tab: 0, focused, just_opened: false };
+        }
+        // giro Tab ai bordi deciso al fotogramma prima: si applica ora, dopo la barra
+        // del titolo (che altrimenti ruberebbe il fuoco come primo controllo disegnato)
+        if let Some((d, id)) = self.dlg_focus.pending.take() {
+            if d == dlg { ctx.memory_mut(|m| m.request_focus(id)); }
+        }
+        let just_opened = self.dlg_focus.seen != Some(dlg);
+        if just_opened { self.dlg_focus.seen = Some(dlg); }
+        let popup = ctx.memory(|m| m.any_popup_open());
+        let (enter, esc, tab) = ctx.input(|i| dlg_decide(&i.events, focused, popup));
+        DlgKeys { enter, esc, tab, focused, just_opened }
+    }
+
+    /// Dopo aver disegnato il dialogo: fuoco iniziale sul pulsante principale e giro
+    /// Tab ai bordi (dall'ultimo controllo al primo e viceversa, anche senza fuoco).
+    fn dlg_finish(&mut self, ctx: &egui::Context, dlg: Dlg, keys: &DlgKeys,
+                  first: Option<egui::Id>, last: Option<egui::Id>, initial: Option<egui::Id>) {
+        if keys.just_opened {
+            if let Some(id) = initial {
+                ctx.memory_mut(|m| m.request_focus(id));
+                ctx.request_repaint(); // l'anello di fuoco si vede subito
+            }
+        }
+        // Maiusc+Tab in egui sposta il fuoco al fotogramma dopo: senza repaint
+        // l'anello resterebbe fermo fino al prossimo movimento del mouse
+        if keys.tab < 0 { ctx.request_repaint(); }
+        let wrap = if keys.tab > 0 && (keys.focused.is_none() || keys.focused == last) { first }
+            else if keys.tab < 0 && (keys.focused.is_none() || keys.focused == first) { last }
+            else { None };
+        if let Some(id) = wrap {
+            self.dlg_focus.pending = Some((dlg, id));
+            ctx.request_repaint(); // il fuoco nuovo si deve vedere subito, senza aspettare un altro tasto
+        }
+    }
+}
+
 struct App {
     pdfium: &'static Pdfium, docs: Vec<Doc>, tab: Tab,
     st: Settings, draft: Settings, printers: Vec<String>,
@@ -1193,7 +1299,7 @@ struct App {
     pv_raw: Option<(RawKey, usize, usize, Vec<u8>)>, pv_gen: u64, last_size: (i32, i32), last_change: Instant,
     pan: bool, search: String, search_hit: Option<(usize, usize)>, search_focus: bool, jump: bool,
     show_cfg: bool, cfg: Settings, cfg_tab: usize,
-    show_pall: bool, pa_mode: bool, pall_spec: Vec<(u64, String)>, grp_use: bool, drv_seen: String, gjob: Option<GroupJob>,
+    show_pall: bool, pa_mode: bool, dlg_focus: DlgFocus, pall_spec: Vec<(u64, String)>, grp_use: bool, drv_seen: String, gjob: Option<GroupJob>,
     over_acc: f32, over_at: Instant, edge: (bool, bool), scroll_reset: Option<bool>, tabs_overflow: bool,
     task: Option<PrintTask>, pdftask: Option<PdfTask>, tab_drag: Option<usize>, next_id: u64,
     bar_hide: Instant, bar_lit: Instant, // barra a scomparsa su macOS: quando ritirarla e quando e' evidenziata
@@ -1211,6 +1317,11 @@ impl App {
         };
         let mut v = egui::Visuals::light();
         v.selection.bg_fill = ACCENT;
+        // fuoco da tastiera (Tab) ben visibile: bordo scuro spesso, anche sul pulsante rosso principale
+        v.selection.stroke = egui::Stroke::new(2.0_f32, Color32::from_gray(20));
+        v.widgets.active.bg_stroke = egui::Stroke::new(2.5_f32, Color32::from_gray(20));
+        v.widgets.active.expansion = 2.0;
+        v.widgets.hovered.bg_stroke = egui::Stroke::new(1.5_f32, Color32::from_gray(80));
         cc.egui_ctx.set_visuals(v);
         let ic = eframe::icon_data::from_png_bytes(ICON).expect("icona");
         let logo = cc.egui_ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([ic.width as usize, ic.height as usize], &ic.rgba), Default::default());
@@ -1227,7 +1338,7 @@ impl App {
         detect_byte_order(pdfium);
         let start_pan = st.start_pan;
         let ipc = listener.map(|l| { let (tx, rx) = std::sync::mpsc::channel(); serve(l, tx, cc.egui_ctx.clone()); rx });
-        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, pall_spec: Vec::new(), grp_use: false, drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, pdftask: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), inst: None, inst_msg: String::new(), pwd: None, cups_open: false, quick_wait: None };
+        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, dlg_focus: DlgFocus::default(), pall_spec: Vec::new(), grp_use: false, drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, pdftask: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), inst: None, inst_msg: String::new(), pwd: None, cups_open: false, quick_wait: None };
         #[cfg(target_os = "macos")]
         {
             mac_open::attach(cc.egui_ctx.clone());
@@ -1365,7 +1476,9 @@ impl App {
     /// Finestra della password di un PDF protetto: si apre solo quando il file non si apre senza.
     fn pwd_window(&mut self, ctx: &egui::Context) {
         let Some(mut p) = self.pwd.take() else { return };
-        let (mut open, mut go, mut cancel) = (true, false, ctx.input(|i| i.key_pressed(egui::Key::Escape)));
+        let keys = self.dlg_keys(ctx, Dlg::Pwd);
+        let (mut open, mut go, mut cancel) = (true, keys.enter, keys.esc);
+        let (mut id_first, mut id_last) = (None, None);
         let name = p.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let pos = ctx.screen_rect().center() - Vec2::new(200.0, 120.0);
         egui::Window::new(t("PDF protetto da password", "Password protected PDF")).open(&mut open).collapsible(false).resizable(false).movable(true)
@@ -1376,14 +1489,19 @@ impl App {
                 ui.add_space(4.0);
                 let r = ui.add(egui::TextEdit::singleline(&mut p.text).password(true).hint_text("Password").desired_width(360.0));
                 if p.focus { r.request_focus(); p.focus = false; }
-                if ui.input(|i| i.key_pressed(egui::Key::Enter)) { go = true; }
+                id_first = Some(r.id);
+                // Invio nel campo apre; se il fuoco e' su Annulla, Invio annulla e basta (niente doppia azione)
+                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { go = true; }
                 if p.wrong { ui.label(RichText::new(t("Password errata, riprova.", "Wrong password, try again.")).strong().color(ACCENT)); }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if ui.add(Button::new(RichText::new(t("Apri", "Open")).strong().color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(110.0, 36.0))).clicked() { go = true; }
-                    if ui.add(Button::new(t("Annulla", "Cancel")).min_size(Vec2::new(100.0, 36.0))).clicked() { cancel = true; }
+                    let r = ui.add(Button::new(t("Annulla", "Cancel")).min_size(Vec2::new(100.0, 36.0)));
+                    id_last = Some(r.id);
+                    if r.clicked() { cancel = true; }
                 });
             });
+        self.dlg_finish(ctx, Dlg::Pwd, &keys, id_first, id_last, None);
         if go && !p.text.is_empty() {
             // PdfDocument prende in prestito la password per tutta la sua vita: la stringa resta
             // in memoria (pochi byte) per potere tenere il documento aperto in una scheda
@@ -1457,7 +1575,7 @@ impl App {
         let pan = self.pan;
         let shit = self.search_hit;
         let q: Vec<char> = self.search.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect();
-        let img = egui::Image::new(egui::load::SizedTexture::new(t.id(), Vec2::new(w, h))).sense(if pan { egui::Sense::click() } else { egui::Sense::click_and_drag() });
+        let img = egui::Image::new(egui::load::SizedTexture::new(t.id(), Vec2::new(w, h))).sense(sense_no_focus(true, !pan));
         let resp = if centered { ui.vertical_centered(|ui| ui.add(img)).inner } else { ui.add(img) };
         let to_pt = |p: egui::Pos2| ((p.x - resp.rect.min.x) / w * pw, ph - (p.y - resp.rect.min.y) / h * ph);
         let rect_of = |c: &TCh| egui::Rect::from_min_max(
@@ -1566,7 +1684,7 @@ impl App {
         ui.label(RichText::new(t("Es. «1» nella prima scheda e «4» nella seconda: con 2 su 1 finiscono sullo stesso foglio. «1-3, 5» · «2x3» = pagina 2 tre volte · vuoto = nessuna pagina.",
             "E.g. «1» in the first tab and «4» in the second: with 2 per sheet they share the sheet. «1-3, 5» · «2x3» = page 2 three times · empty = no pages.")).weak().small());
         ui.add_enabled_ui(self.grp_use, |ui| {
-            egui::ScrollArea::vertical().id_salt("grp_files").max_height(96.0).auto_shrink([false, true]).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("grp_files").drag_to_scroll(false).max_height(96.0).auto_shrink([false, true]).show(ui, |ui| {
                 for (i, (name, np)) in names.iter().enumerate() {
                     let Some((_, spec)) = self.pall_spec.get_mut(i) else { continue };
                     ui.horizontal(|ui| {
@@ -1977,8 +2095,10 @@ impl App {
         // sezione separata ma senza esagerare.
         let n = self.docs.len();
         if n == 0 { self.show_pall = false; return; }
+        let keys = self.dlg_keys(ctx, Dlg::Pall);
         let (mut open, mut go, mut one, mut change, mut cancel) =
-            (true, false, false, false, ctx.input(|i| i.key_pressed(egui::Key::Escape)));
+            (true, keys.enter, false, false, keys.esc);
+        let (mut id_first, mut id_last, mut id_def) = (None, None, None);
         let scr = ctx.screen_rect();
         let win_w = (scr.width() - 16.0).clamp(560.0, 700.0);
         egui::Window::new(t("STAMPA TUTTO", "PRINT ALL")).open(&mut open).collapsible(false).resizable(true).movable(true)
@@ -2028,8 +2148,9 @@ impl App {
                         ui.set_width(372.0);
                         ui.label(RichText::new(t("COPIE CHE STANNO PER ESSERE STAMPATE", "COPIES ABOUT TO BE PRINTED")).strong().size(15.0).color(ACCENT));
                         ui.horizontal(|ui| {
-                            if ui.add(Button::new(RichText::new("−").strong().size(22.0)).min_size(Vec2::splat(44.0)))
-                                .on_hover_text(t("Una copia in meno", "One copy less")).clicked() {
+                            let r = ui.add(Button::new(RichText::new("−").strong().size(22.0)).min_size(Vec2::splat(44.0)));
+                            id_first = Some(r.id);
+                            if r.on_hover_text(t("Una copia in meno", "One copy less")).clicked() {
                                 self.st.copies = self.st.copies.saturating_sub(1).max(1); self.st.save();
                             }
                             ui.label(RichText::new(format!("{c}")).strong().size(32.0).color(ACCENT));
@@ -2097,16 +2218,19 @@ impl App {
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                if ui.add(Button::new(RichText::new(t("STAMPA", "PRINT")).strong().size(15.0).color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(130.0, 38.0)))
-                    .on_hover_text(t("Stampa tutte le schede aperte, ognuna per intero", "Prints all open tabs, each in full")).clicked() { go = true; }
+                let r = ui.add(Button::new(RichText::new(t("STAMPA", "PRINT")).strong().size(15.0).color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(130.0, 38.0)));
+                id_def = Some(r.id);
+                if r.on_hover_text(t("Stampa tutte le schede aperte, ognuna per intero", "Prints all open tabs, each in full")).clicked() { go = true; }
                 if ui.add(Button::new(RichText::new(t("CAMBIA IMPOSTAZIONI", "CHANGE SETTINGS")).size(14.5)).min_size(Vec2::new(210.0, 38.0)))
                     .on_hover_text(t("Apre le impostazioni di stampa", "Opens the print settings")).clicked() { change = true; }
                 if c > 1 && ui.add(Button::new(RichText::new(t("1 COPIA PER FILE", "1 COPY PER FILE")).size(14.5)).min_size(Vec2::new(180.0, 38.0)))
                     .on_hover_text(t("Imposta 1 copia per file e stampa", "Sets 1 copy per file and prints")).clicked() { one = true; }
-                if ui.add(Button::new(RichText::new(t("ANNULLA", "CANCEL")).size(14.5)).min_size(Vec2::new(110.0, 38.0)))
-                    .on_hover_text(t("Chiude senza stampare", "Closes without printing")).clicked() { cancel = true; }
+                let r = ui.add(Button::new(RichText::new(t("ANNULLA", "CANCEL")).size(14.5)).min_size(Vec2::new(110.0, 38.0)));
+                id_last = Some(r.id);
+                if r.on_hover_text(t("Chiude senza stampare", "Closes without printing")).clicked() { cancel = true; }
             });
         });
+        self.dlg_finish(ctx, Dlg::Pall, &keys, id_first, id_last, id_def);
         let all: Vec<usize> = (0..n).collect();
         if go { self.show_pall = false; self.print_docs(&all, true); }
         else if one { self.show_pall = false; self.st.copies = 1; self.st.save(); self.print_docs(&all, true); }
@@ -2129,14 +2253,18 @@ impl App {
 
     /// Finestra Impostazioni: si modifica una copia e si applica/salva con "Salva".
     fn settings_window(&mut self, ctx: &egui::Context) {
-        let (mut open, mut save, mut cancel, mut reset) = (true, false, false, false);
+        let keys = self.dlg_keys(ctx, Dlg::Cfg);
+        let (mut open, mut save, mut cancel, mut reset) = (true, keys.enter, keys.esc, false);
+        let (mut id_first, mut id_last, mut id_def) = (None, None, None);
         #[allow(unused_mut)] // cfg_drv si usa solo su Windows
         let (mut cfg_drv, mut take) = (false, false);
         egui::Window::new(t("Impostazioni", "Settings")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.set_min_width(470.0);
             ui.horizontal(|ui| {
                 for (i, n) in [(t("Generale", "General")), (t("Stampa", "Printing"))].into_iter().enumerate() {
-                    if ui.selectable_label(self.cfg_tab == i, RichText::new(n).size(16.0)).clicked() { self.cfg_tab = i; }
+                    let r = ui.selectable_label(self.cfg_tab == i, RichText::new(n).size(16.0));
+                    if i == 0 { id_first = Some(r.id); }
+                    if r.clicked() { self.cfg_tab = i; }
                 }
             });
             ui.separator();
@@ -2243,11 +2371,16 @@ impl App {
             ui.separator();
             ui.label(RichText::new(format!("{} {}", t("Salvate in:", "Saved in:"), Settings::path().map(|p| p.display().to_string()).unwrap_or_default())).weak().small());
             ui.horizontal(|ui| {
-                if ui.add(Button::new(RichText::new(t("Salva", "Save")).strong().color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(110.0, 34.0))).clicked() { save = true; }
+                let r = ui.add(Button::new(RichText::new(t("Salva", "Save")).strong().color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(110.0, 34.0)));
+                id_def = Some(r.id);
+                if r.clicked() { save = true; }
                 if ui.add(Button::new(t("Annulla", "Cancel")).min_size(Vec2::new(90.0, 34.0))).clicked() { cancel = true; }
-                if ui.add(Button::new(t("Ripristina predefinite", "Reset to defaults")).min_size(Vec2::new(170.0, 34.0))).clicked() { reset = true; }
+                let r = ui.add(Button::new(t("Ripristina predefinite", "Reset to defaults")).min_size(Vec2::new(170.0, 34.0)));
+                id_last = Some(r.id);
+                if r.clicked() { reset = true; }
             });
         });
+        self.dlg_finish(ctx, Dlg::Cfg, &keys, id_first, id_last, id_def);
         if reset { let p = self.cfg.printer.clone(); self.cfg = Settings::default(); self.cfg.printer = p; }
         #[cfg(windows)]
         if cfg_drv {
@@ -2271,8 +2404,10 @@ impl App {
     }
 
     fn print_dialog(&mut self, ctx: &egui::Context, di: usize) {
+        let keys = self.dlg_keys(ctx, Dlg::Print);
         #[allow(unused_mut)] // drv si usa solo su Windows
-        let (mut open, mut go, mut cancel, mut pdf, mut drv, mut drv_reset, mut grp_go, mut grp_pdf) = (true, false, false, false, false, false, false, false);
+        let (mut open, mut go, mut cancel, mut pdf, mut drv, mut drv_reset, mut grp_go, mut grp_pdf) = (true, keys.enter, keys.esc, false, false, false, false, false);
+        let (mut id_first, mut id_last, mut id_def) = (None, None, None);
         let n = self.docs[di].sizes.len();
         // cambiando stampante le scelte seguono le preferenze del driver (colore, copie, N su 1, carta)
         if self.drv_seen != self.draft.printer { self.sync_printer_defaults(); }
@@ -2387,14 +2522,15 @@ impl App {
             }
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().scroll = egui::style::ScrollStyle::solid(); // barra di scorrimento ben visibile quando serve
-                egui::ScrollArea::vertical().max_height(maxh).auto_shrink([true, true]).show(ui, |ui| {
+                egui::ScrollArea::vertical().drag_to_scroll(false).max_height(maxh).auto_shrink([true, true]).show(ui, |ui| {
                     ui.vertical(|ui| {
                         ui.set_width(390.0);
                         ui.group(|ui| {
                             ui.label(RichText::new(t("Stampante", "Printer")).strong().color(ACCENT));
-                            egui::ComboBox::from_id_salt("pr").width(350.0).selected_text(self.draft.printer.clone()).show_ui(ui, |ui| {
+                            let r = egui::ComboBox::from_id_salt("pr").width(350.0).selected_text(self.draft.printer.clone()).show_ui(ui, |ui| {
                                 for p in &self.printers { ui.selectable_value(&mut self.draft.printer, p.clone(), p); }
                             });
+                            id_first = Some(r.response.id);
                             #[cfg(windows)]
                             {
                                 ui.horizontal(|ui| {
@@ -2667,7 +2803,7 @@ impl App {
                     // con «Proporzione personalizzata» l'anteprima si trascina (o si clicca) per
                     // spostare la pagina di X/Y mm sul foglio
                     let can_shift = !self.draft.poster && self.draft.scale == ScaleMode::Custom; // anche con N su 1: si sposta tutto il foglio composto
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(dw * k, dh * k), if can_shift { egui::Sense::click_and_drag() } else { egui::Sense::hover() });
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(dw * k, dh * k), if can_shift { sense_no_focus(true, true) } else { egui::Sense::hover() });
                     if can_shift {
                         if resp.dragged() {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -2721,7 +2857,9 @@ impl App {
             ui.separator();
             ui.horizontal_wrapped(|ui| {
                 let avvio = if self.pa_mode { t("STAMPA TUTTO", "PRINT ALL") } else { t("Stampa", "Print") };
-                if ui.add(Button::new(RichText::new(avvio).size(15.0).strong().color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(if self.pa_mode { 160.0 } else { 120.0 }, 38.0))).clicked() { go = true; }
+                let r = ui.add(Button::new(RichText::new(avvio).size(15.0).strong().color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(if self.pa_mode { 160.0 } else { 120.0 }, 38.0)));
+                id_def = Some(r.id);
+                if r.clicked() { go = true; }
                 // invece di stampare: salva in PDF quello che uscirebbe dalla stampante
                 if ui.add(Button::new(RichText::new(t("Salva in PDF…", "Save as PDF…")).size(15.0)).min_size(Vec2::new(140.0, 38.0)))
                     .on_hover_text(t("Salva in un file PDF le stesse pagine della stampa, senza mandare nulla alla stampante", "Saves the same pages as the print job to a PDF file, without sending anything to the printer"))
@@ -2734,9 +2872,12 @@ impl App {
                         .on_hover_text(t("Crea un nuovo PDF con le pagine scelte tra le schede, senza stampare",
                             "Creates a new PDF with the pages chosen across tabs, without printing")).clicked() { grp_pdf = true; }
                 }
-                if ui.add(Button::new(RichText::new(t("Annulla", "Cancel")).size(15.0)).min_size(Vec2::new(105.0, 38.0))).clicked() { cancel = true; }
+                let r = ui.add(Button::new(RichText::new(t("Annulla", "Cancel")).size(15.0)).min_size(Vec2::new(105.0, 38.0)));
+                id_last = Some(r.id);
+                if r.clicked() { cancel = true; }
             });
         });
+        self.dlg_finish(ctx, Dlg::Print, &keys, id_first, id_last, id_def);
         #[cfg(windows)]
         if drv {
             let cur = if self.draft.drv_printer == self.draft.printer && !self.draft.drv_mode.is_empty() { Some(from_hex(&self.draft.drv_mode)) } else { None };
@@ -2844,6 +2985,7 @@ fn icon_btn_a(ui: &mut egui::Ui, ic: Ic, tip: &str, enabled: bool, active: bool)
             }
         }
     }
+    if enabled && resp.has_focus() { p.rect_stroke(rect.shrink(1.0), 4.0, egui::Stroke::new(2.5_f32, ACCENT)); }
     resp.on_hover_text(tip).clicked()
 }
 
@@ -2869,6 +3011,7 @@ fn tab_widget(ui: &mut egui::Ui, text: &str, selected: bool, tip: &str, num: Opt
     p.line_segment([c + Vec2::new(-3.5, -3.5), c + Vec2::new(3.5, 3.5)], st);
     p.line_segment([c + Vec2::new(-3.5, 3.5), c + Vec2::new(3.5, -3.5)], st);
     if let Some(k) = num { p.text(egui::pos2(rect.center().x, rect.bottom() + 7.0), egui::Align2::CENTER_CENTER, k.to_string(), egui::FontId::proportional(10.0), Color32::from_gray(100)); }
+    if resp.has_focus() { p.rect_stroke(rect.shrink(1.0), 4.0, egui::Stroke::new(2.5_f32, ACCENT)); }
     (resp.on_hover_text(tip), close)
 }
 
@@ -2902,7 +3045,7 @@ fn resize_grips(ctx: &egui::Context) {
             .order(egui::Order::Foreground)
             .fixed_pos(rect.min)
             .show(ctx, |ui| {
-                let resp = ui.allocate_response(rect.size(), egui::Sense::drag());
+                let resp = ui.allocate_response(rect.size(), sense_no_focus(false, true));
                 if resp.hovered() { ctx.set_cursor_icon(cursor); }
                 if resp.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir)); }
             });
@@ -2959,6 +3102,7 @@ impl eframe::App for App {
         #[cfg(target_os = "macos")]
         for p in mac_open::take() { self.open(p); }
         let before = self.st.clone();
+        self.dlg_focus.frame_focused = ctx.memory(|m| m.focused());
         if !self.started {
             self.started = true;
             #[cfg(target_os = "macos")]
@@ -3040,15 +3184,22 @@ impl eframe::App for App {
         for m in msgs { if let Ipc::Open(p) = m { self.open(p); } }
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         for p in dropped { self.open(p); }
+        let dlg = self.dlg_open(); // con un dialogo aperto le scorciatoie sotto non agiscono
         let (mut o, mut pd, mut q, mut all) = (false, false, false, false);
         ctx.input_mut(|i| {
             o |= i.consume_key(egui::Modifiers::COMMAND, egui::Key::O);
             q |= i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::P);
             pd |= i.consume_key(egui::Modifiers::COMMAND, egui::Key::P);
         });
+        if dlg { o = false; pd = false; q = false; }
         if ctx.input(|i| i.key_pressed(egui::Key::F11)) { self.fs = !self.fs; ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fs)); }
+        if self.fs && !dlg && self.dlg_focus.frame_focused.is_none() && !ctx.memory(|m| m.any_popup_open())
+            && self.quick_wait.is_none()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.fs = false; ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
         if let Tab::Doc(i) = self.tab {
-            if !self.show_print && !ctx.wants_keyboard_input() {
+            if !dlg && !ctx.wants_keyboard_input() {
                 let step = if self.st.facing { 2 } else { 1 }; // pagine affiancate: due per volta
                 let (nx, pv, z) = ctx.input(|i| (i.key_pressed(egui::Key::PageDown) || i.key_pressed(egui::Key::ArrowRight), i.key_pressed(egui::Key::PageUp) || i.key_pressed(egui::Key::ArrowLeft), i.zoom_delta()));
                 if let Some(d) = self.docs.get_mut(i) {
@@ -3066,20 +3217,21 @@ impl eframe::App for App {
             next_t = i.consume_key(egui::Modifiers::COMMAND, egui::Key::Tab);
             ctrl_w = i.consume_key(egui::Modifiers::COMMAND, egui::Key::W);
         });
+        if dlg { ctrl_w = false; next_t = false; prev_t = false; }
         let typing = ctx.wants_keyboard_input();
         let mut sel_all = false;
         let mut no_text = false;
         let (mut search_next, mut search_prev) = (false, false);
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) { self.search_focus = true; }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) { self.show_cfg = true; self.cfg = self.st.clone(); }
-        if !typing {
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) { if !dlg { self.search_focus = true; } }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) { if !dlg { self.show_cfg = true; self.cfg = self.st.clone(); } }
+        if !typing && !dlg {
             ctx.input_mut(|i| {
                 if i.consume_key(egui::Modifiers::NONE, egui::Key::H) { self.pan = true; }
                 if i.consume_key(egui::Modifiers::NONE, egui::Key::T) { self.pan = false; }
             });
         }
-        let mut copy_req = !typing && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
-        if !typing { ctx.input_mut(|i| { sel_all = i.consume_key(egui::Modifiers::COMMAND, egui::Key::A); }); }
+        let mut copy_req = !typing && !dlg && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
+        if !typing && !dlg { ctx.input_mut(|i| { sel_all = i.consume_key(egui::Modifiers::COMMAND, egui::Key::A); }); }
         let n_docs = self.docs.len();
         if n_docs > 0 {
             let i = if let Tab::Doc(i) = self.tab { i } else { 0 };
@@ -3124,7 +3276,7 @@ impl eframe::App for App {
             .frame(egui::Frame::none().fill(if bar_lit { BAR_LIT } else { BAR }).inner_margin(egui::Margin::symmetric(6.0, 3.0)))
             .show(ctx, |ui| {
                 // tutta la barra e' una maniglia: trascinando negli spazi liberi si sposta la finestra; doppio clic = ingrandisci/ripristina
-                let bar = ui.interact(ui.max_rect(), egui::Id::new("titlebar_drag"), egui::Sense::click_and_drag());
+                let bar = ui.interact(ui.max_rect(), egui::Id::new("titlebar_drag"), sense_no_focus(true, true));
                 if bar.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag); }
                 if bar.double_clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maxed)); }
                 ui.horizontal(|ui| {
@@ -3145,7 +3297,7 @@ impl eframe::App for App {
                             self.st.thumbs = !self.st.thumbs;
                             if self.st.thumbs { self.st.facing = false; } // miniature e pagine affiancate non stanno insieme
                         }
-                        let (_, drag) = ui.allocate_exact_size(Vec2::new(56.0, 28.0), egui::Sense::click_and_drag());
+                        let (_, drag) = ui.allocate_exact_size(Vec2::new(56.0, 28.0), sense_no_focus(true, true));
                         if drag.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag); }
                         if drag.double_clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maxed)); }
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -3226,7 +3378,7 @@ impl eframe::App for App {
                                             let ins = rects.iter().filter(|r| r.center().x < pp.x).count();
                                             let x = if ins < rects.len() { rects[ins].left() - 1.0 } else { rects[rects.len() - 1].right() + 1.0 };
                                             let top = rects[0].top();
-                                            ui.painter().line_segment([egui::pos2(x, top), egui::pos2(x, top + 26.0)], egui::Stroke::new(2.5, ACCENT));
+                                            ui.painter().line_segment([egui::pos2(x, top), egui::pos2(x, top + 26.0)], egui::Stroke::new(2.5_f32, ACCENT));
                                             if !ctx.input(|i| i.pointer.primary_down()) {
                                                 let to = if ins > from { ins - 1 } else { ins };
                                                 if to != from { reorder = Some((from, to)); }
@@ -3300,6 +3452,7 @@ impl eframe::App for App {
                                 for p in range {
                                     let ratio = { let (pw, ph) = self.docs[i].sizes[p]; (ph / pw).max(0.1) };
                                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 166.0), egui::Sense::click());
+                                    if resp.has_focus() { ui.painter().rect_stroke(rect.shrink(2.0), 4.0, egui::Stroke::new(2.5_f32, ACCENT)); }
                                     let ctx2 = ui.ctx().clone();
                                     if let Some(t) = self.thumb(&ctx2, i, p) {
                                         let w = (rect.width() - 20.0).min(104.0);
@@ -3433,7 +3586,7 @@ impl eframe::App for App {
                             let r = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(t("Cerca nel PDF…", "Search in the PDF…")).desired_width(170.0));
                             if self.search_focus { r.request_focus(); self.search_focus = false; }
                             if r.changed() { self.search_hit = None; }
-                            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !dlg {
                                 if ui.input(|i| i.modifiers.shift) { search_prev = true; } else { search_next = true; }
                                 r.request_focus();
                             }
@@ -3483,6 +3636,8 @@ impl eframe::App for App {
         let mut q_annulla = false;
         let mut q_nascondi = false;
         if let Some(w) = &self.quick_wait {
+            if !self.dlg_open() && !ctx.memory(|m| m.any_popup_open())
+                && ctx.input(|i| i.key_pressed(egui::Key::Escape)) { q_annulla = true; }
             let left = w.at.saturating_duration_since(Instant::now()).as_secs_f32();
             egui::Area::new(egui::Id::new("quick_wait")).order(egui::Order::Foreground)
                 .anchor(egui::Align2::RIGHT_TOP, [-96.0, bar_h + 8.0])
@@ -3619,7 +3774,10 @@ impl eframe::App for App {
         if self.show_print { if let Tab::Doc(i) = self.tab { self.print_dialog(ctx, i); } else { self.show_print = false; } }
         if self.pwd.is_some() { self.pwd_window(ctx); }
         if self.show_info {
+            let keys = self.dlg_keys(ctx, Dlg::Info);
             let mut open = true;
+            let mut close_info = keys.enter || keys.esc;
+            let (mut id_first, mut id_last) = (None, None);
             egui::Window::new(t("Informazioni", "About")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.image(egui::load::SizedTexture::new(self.logo.id(), Vec2::splat(72.0)));
@@ -3633,8 +3791,9 @@ impl eframe::App for App {
                         ui.label(t("Se vuoi contribuire al mio lavoro ti lascio in basso il pulsante per contribuire anche con una piccola donazione simbolica visto il tempo che ti farò risparmiare per stampare grossi quantitativi di pdf ;-)", "If you want to support my work, the button below is for a small symbolic donation, given the time it saves you when printing large amounts of PDFs ;-)"));
                     });
                     ui.add_space(6.0);
-                    if ui.add(Button::new(RichText::new(t("Dona con PayPal", "Donate with PayPal")).strong().color(Color32::WHITE)).fill(Color32::from_rgb(0, 112, 186)).min_size(Vec2::new(220.0, 38.0)))
-                        .on_hover_text(DONATE_URL).clicked() {
+                    let r = ui.add(Button::new(RichText::new(t("Dona con PayPal", "Donate with PayPal")).strong().color(Color32::WHITE)).fill(Color32::from_rgb(0, 112, 186)).min_size(Vec2::new(220.0, 38.0)));
+                    id_first = Some(r.id);
+                    if r.on_hover_text(DONATE_URL).clicked() {
                         ctx.output_mut(|o| o.open_url = Some(egui::OpenUrl::new_tab(DONATE_URL)));
                     }
                     ui.add_space(4.0);
@@ -3658,9 +3817,14 @@ impl eframe::App for App {
                         ui.scope(|ui| { ui.set_max_width(430.0); ui.label(RichText::new(&self.inst_msg).weak()); });
                     }
                     if !self.upd_url.is_empty() { ui.hyperlink_to(t("Apri la pagina delle release", "Open the releases page"), self.upd_url.clone()); }
+                    ui.add_space(6.0);
+                    let r = ui.add(Button::new(t("Chiudi", "Close")).min_size(Vec2::new(220.0, 34.0)));
+                    id_last = Some(r.id);
+                    if r.clicked() { close_info = true; }
                 });
             });
-            if !open { self.show_info = false; }
+            self.dlg_finish(ctx, Dlg::Info, &keys, id_first, id_last, id_last);
+            if close_info || !open { self.show_info = false; }
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         resize_grips(ctx); // senza cornice di sistema: bordi e angoli ridimensionano la finestra
@@ -3675,6 +3839,7 @@ impl eframe::App for App {
         ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("window_outline")))
             .rect_stroke(ctx.screen_rect().shrink(0.75), 0.0, egui::Stroke::new(1.5, Color32::from_gray(75)));
         if self.st != before { self.st.save(); } // stampante / "N su 1" scelti nella barra restano per "Stampa subito"
+        if !self.dlg_open() { self.dlg_focus.seen = None; self.dlg_focus.pending = None; }
     }
 }
 
@@ -3828,5 +3993,42 @@ mod tests_20261224 {
         let (w, h, back) = rot90_inv(w, h, &r);
         assert_eq!((w, h), (2, 3));
         assert_eq!(back, src);
+    }
+}
+
+#[cfg(test)]
+mod tests_dlg_keys {
+    use super::*;
+    fn key(k: egui::Key, m: egui::Modifiers) -> egui::Event {
+        egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: m }
+    }
+    #[test]
+    fn invio_senza_fuoco_conferma() {
+        assert_eq!(dlg_decide(&[key(egui::Key::Enter, egui::Modifiers::NONE)], None, false), (true, false, 0));
+    }
+    #[test]
+    fn invio_con_fuoco_non_e_doppio() {
+        // fuoco su un pulsante/campo: lo attiva egui, l'azione principale non deve partire anche lei
+        let id = egui::Id::new("x");
+        assert_eq!(dlg_decide(&[key(egui::Key::Enter, egui::Modifiers::NONE)], Some(id), false), (false, false, 0));
+    }
+    #[test]
+    fn elenco_aperto_inv_e_esc_sono_suoi() {
+        assert_eq!(dlg_decide(&[key(egui::Key::Enter, egui::Modifiers::NONE)], None, true), (false, false, 0));
+        assert_eq!(dlg_decide(&[key(egui::Key::Escape, egui::Modifiers::NONE)], None, true), (false, false, 0));
+        assert_eq!(dlg_decide(&[key(egui::Key::Tab, egui::Modifiers::NONE)], None, true), (false, false, 0));
+    }
+    #[test]
+    fn esc_annulla_e_tab_gira() {
+        assert_eq!(dlg_decide(&[key(egui::Key::Escape, egui::Modifiers::NONE)], None, false), (false, true, 0));
+        assert_eq!(dlg_decide(&[key(egui::Key::Tab, egui::Modifiers::NONE)], None, false), (false, false, 1));
+        assert_eq!(dlg_decide(&[key(egui::Key::Tab, egui::Modifiers::SHIFT)], None, false), (false, false, -1));
+    }
+    #[test]
+    fn modificatori_non_confermano() {
+        // Ctrl+Invio (editor multilinea) e Ctrl+Tab (cambia scheda) non sono Invio/Tab del dialogo
+        assert_eq!(dlg_decide(&[key(egui::Key::Enter, egui::Modifiers::COMMAND)], None, false), (false, false, 0));
+        assert_eq!(dlg_decide(&[key(egui::Key::Enter, egui::Modifiers::SHIFT)], None, false), (false, false, 0));
+        assert_eq!(dlg_decide(&[key(egui::Key::Tab, egui::Modifiers::COMMAND)], None, false), (false, false, 0));
     }
 }
