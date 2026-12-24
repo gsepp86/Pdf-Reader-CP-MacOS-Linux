@@ -130,7 +130,9 @@ pub fn write(path: &Path, title: &str, sheets: &[Sheet]) -> Result<(), String> {
     if sheets.is_empty() {
         return Err(if crate::lang::english() { "No sheet to save".into() } else { "Nessun foglio da salvare".into() });
     }
-    let file = std::fs::File::create(path).map_err(io_err)?;
+    // scrittura atomica: temporaneo nella stessa cartella, poi rinomina
+    let tmp = path.with_extension("pdf.tmp");
+    let file = std::fs::File::create(&tmp).map_err(io_err)?;
     let mut w = BufWriter::new(file);
     let n = sheets.len();
     let font_id = 3 * n + 3; // catalogo 1, pagine 2, poi 3 oggetti per pagina
@@ -193,5 +195,8 @@ pub fn write(path: &Path, title: &str, sheets: &[Sheet]) -> Result<(), String> {
         "trailer\n<< /Size {count} /Root 1 0 R /Info {info_id} 0 R >>\nstartxref\n{xref}\n%%EOF\n"
     ).as_bytes()).map_err(io_err)?;
     w.flush().map_err(io_err)?;
+    drop(w);
+    if path.exists() { let _ = std::fs::remove_file(path); }
+    std::fs::rename(&tmp, path).map_err(io_err)?;
     Ok(())
 }

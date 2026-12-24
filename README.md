@@ -1,4 +1,4 @@
-# PDF Reader CP 3.16
+# PDF Reader CP 3.17
 
 ## Anteprima
 
@@ -16,6 +16,14 @@ Programma open source sviluppato da **Peppe CP con l'aiuto dell'intelligenza art
 Se vuoi contribuire al mio lavoro ti lascio in basso il pulsante per contribuire anche con una piccola donazione simbolica visto il tempo che ti farò risparmiare per stampare grossi quantitativi di pdf ;-)
 
 [![Donate via PayPal](https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal)](https://paypal.me/PeppeCP)
+
+## 🆕 Novità della versione 3.17
+- **STAMPA TUTTO più semplice**: finestra sobria con caratteri moderati; le copie che stanno per essere stampate sono in una sezione separata a sinistra e il **totale dei fogli** è in grande a destra, così si vede subito quanto verrà stampato.
+- **Unione di pagine tra schede nella stampa normale**: nella finestra **Stampa** si scelgono le pagine di ogni scheda aperta (per esempio pagina 1 di un file e pagina 4 di un altro) e si possono stampare insieme (**Stampa gruppo**) oppure unire in un nuovo PDF (**Unisci in PDF**), anche con 2, 4, 6, 9 o 16 pagine per foglio.
+- **Finestra di stampa regolata sul foglio**: se il foglio è orizzontale la finestra si allarga e l'anteprima è orizzontale e dritta, con le pagine affiancate; se è verticale resta come prima.
+- **Ingrandimento e riduzione personalizzati dal 10% al 400%**, con spostamento della pagina nel foglio anche fuori dai margini: la parte fuori viene tagliata, utile per ingrandire solo la zona che serve. Funziona anche con più pagine per foglio.
+- **Condividi nel menu File**: copia il file per incollarlo in WhatsApp o in una e-mail, apre WhatsApp o la posta, copia il percorso e mostra il file nella cartella.
+- Versione del programma portata alla 3.17.
 
 ## 🆕 Novità della versione 3.16
 - **Installazione diretta dall'app**: nella finestra **Info** c'è il nuovo tasto **Installa l'ultima versione**. Scarica il pacchetto giusto per il sistema (`.pkg` o `.dmg` su macOS, `.deb`, `.pkg.tar.zst` o `.apk` su Linux) e avvia l'installazione senza aprire il sito GitHub.
