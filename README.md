@@ -138,3 +138,8 @@ Se vuoi contribuire al mio lavoro ti lascio in basso il pulsante per contribuire
 - Una stampante configurata nel sistema per la stampa.
 
 Programma open source — repository: https://github.com/gsepp86/Pdf-Reader-CP
+
+
+## Novità 3.18.1
+
+- Stampa allineata a PDF Pro CP: numeri fogli tutti visibili con totale grande, «Impostazioni extra» a tendina, anteprima orizzontale più piccola.

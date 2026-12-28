@@ -2447,7 +2447,7 @@ impl App {
             else { (self.paper.0.min(self.paper.1), self.paper.0.max(self.paper.1)) };
         let scr = ctx.screen_rect();
         let (box_w, box_h) = if disp_land {
-            ((scr.width() - 500.0).clamp(320.0, 580.0), (scr.height() - 330.0).clamp(240.0, 430.0))
+            ((scr.width() - 500.0).clamp(260.0, 380.0), (scr.height() - 330.0).clamp(180.0, 280.0))
         } else {
             ((scr.width() - 500.0).clamp(220.0, 300.0), 424.0)
         };
@@ -2703,6 +2703,8 @@ impl App {
                             ui.checkbox(&mut self.draft.rotate, t("Ruota automaticamente", "Rotate automatically"));
                             ui.checkbox(&mut self.draft.center, t("Centra automaticamente", "Center automatically"));
                         });
+                        egui::CollapsingHeader::new(RichText::new(t("Impostazioni extra (unione schede, poster, colore, salva in PDF)", "Extra settings (merge tabs, poster, color, save as PDF)")).strong().color(ACCENT))
+                            .id_salt("print_extra").default_open(self.grp_use || self.draft.poster).show(ui, |ui| {
                         if !self.pa_mode {
                         ui.group(|ui| {
                             ui.label(RichText::new(t("Pagine da unire tra schede", "Pages to merge across tabs")).strong().color(ACCENT));
@@ -2783,6 +2785,7 @@ impl App {
                                 t("Le pagine vengono copiate come sono: scala, posizione X/Y e rotazione non si applicano al PDF.", "The pages are copied as they are: scale, X/Y position and rotation do not apply to the PDF.")
                             }).weak().small());
                         });
+                        });
                         ui.label(RichText::new(t("Le impostazioni vengono ricordate per «Stampa subito».", "These settings are remembered for \"Print now\".")).weak());
                     });
                 });
@@ -2829,9 +2832,12 @@ impl App {
                         ui.painter().image(t.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
                     }
                     ui.painter().rect_stroke(rect, 0.0, (1.0, Color32::GRAY));
-                    ui.horizontal_wrapped(|ui| {
-                        for p in 0..sheets.min(40) { if ui.selectable_label(prev == p, (p + 1).to_string()).clicked() { self.prev = p; } }
-                    });
+                    ui.label(RichText::new(if lang::english() { format!("Sheets: {sheets} in total - tap a number for its preview") } else { format!("Fogli: {sheets} in tutto - tocca un numero per la sua anteprima") }).small().strong());
+                            egui::ScrollArea::vertical().id_salt("sheet_numbers").max_height((ui.available_height() - 64.0).clamp(118.0, 460.0)).auto_shrink([false, true]).show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    for p in 0..sheets { if ui.selectable_label(prev == p, (p + 1).to_string()).clicked() { self.prev = p; } }
+                                });
+                            });
                     if self.draft.poster {
                         let (cols, rows) = self.draft.poster_grid();
                         let tile = prev % per;
@@ -2841,7 +2847,7 @@ impl App {
                             format!("Foglio {} di {} · poster {} x {} (riga {}, colonna {})", prev + 1, sheets.max(1), cols, rows, tile / cols + 1, tile % cols + 1)
                         });
                     } else {
-                        ui.label(if lang::english() { format!("Sheet {} of {} · {} pages per sheet", prev + 1, sheets.max(1), nup) } else { format!("Foglio {} di {} · {} pag. per foglio", prev + 1, sheets.max(1), nup) });
+                        ui.label(RichText::new(if lang::english() { format!("Total: {} sheets - sheet {} of {} - {} page(s) per sheet", sheets.max(1), prev + 1, sheets.max(1), nup) } else { format!("Totale: {} fogli · foglio {} di {} · {} pag. per foglio", sheets.max(1), prev + 1, sheets.max(1), nup) }).size(16.0).strong());
                     }
                     if grp_on {
                         ui.label(RichText::new(if lang::english() {
