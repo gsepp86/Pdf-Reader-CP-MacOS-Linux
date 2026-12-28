@@ -2,11 +2,12 @@
 
 ## Anteprima
 
-![Schermata principale di PDF Reader CP](<assets/Schermata principale (menu File aperto).png>)
+![Finestra di stampa compatta con impostazioni extra a tendina](docs/screenshots/stampa-impostazioni-extra.png)
 
-![Anteprima di stampa, 4 pagine su 1](<assets/Anteprima di stampa (4 su 1).png>)
+![Compilazione di un modulo PDF](docs/screenshots/modulo-pdf.png)
 
-![Impostazioni di PDF Reader CP](<assets/Impostazioni (File › Impostazioni).png>)
+
+
 
 **Lettore PDF avanzato per Linux e macOS, con gestione multi-scheda e strumenti professionali di stampa.**
 Programma open source sviluppato da **Peppe CP con l'aiuto dell'intelligenza artificiale**, realizzato in **Rust** con interfaccia egui e motore PDFium.
@@ -140,6 +141,6 @@ Se vuoi contribuire al mio lavoro ti lascio in basso il pulsante per contribuire
 Programma open source — repository: https://github.com/gsepp86/Pdf-Reader-CP
 
 
-## Novità 3.18.1
+## Novità 3.18.2
 
 - Stampa allineata a PDF Pro CP: numeri fogli tutti visibili con totale grande, «Impostazioni extra» a tendina, anteprima orizzontale più piccola.
