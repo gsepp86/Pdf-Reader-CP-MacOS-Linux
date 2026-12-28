@@ -141,6 +141,6 @@ Se vuoi contribuire al mio lavoro ti lascio in basso il pulsante per contribuire
 Programma open source — repository: https://github.com/gsepp86/Pdf-Reader-CP
 
 
-## Novità 3.18.2
+## Novità 3.18.3
 
 - Stampa allineata a PDF Pro CP: numeri fogli tutti visibili con totale grande, «Impostazioni extra» a tendina, anteprima orizzontale più piccola.
