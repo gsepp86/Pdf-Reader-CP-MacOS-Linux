@@ -1,6 +1,6 @@
 [package]
 name = "pdf-reader-cp"
-version = "3.18.3"
+version = "3.18.4"
 edition = "2021"
 description = "PDF Reader CP - lettore PDF opensource con stampa rapida"
 
@@ -11,6 +11,8 @@ path = "src/main.rs"
 [dependencies]
 eframe = "0.29"
 pdfium-render = "0.8"
+lopdf = { version = "0.48", default-features = false } # cifratura AES-256 (V5/R6) al salvataggio con password
+getrandom = "0.4" # chiave casuale crittografica per la cifratura
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

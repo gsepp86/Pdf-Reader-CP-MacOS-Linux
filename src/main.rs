@@ -1,4 +1,4 @@
-// PDF Reader CP 3.18.0 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Reader CP 3.18.4 - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
 use pdfium_render::prelude::*;
@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::PathBuf, time::{Duration, Instant}};
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::sync::atomic::{AtomicBool, Ordering};
+mod pdfprotect; // spunta «Proteggi con password» al salvataggio PDF (AES-256)
 mod lang; // lingua dell'interfaccia (italiano / inglese), scelta in Impostazioni
 mod pdfsave; // salva in PDF i fogli composti per la stampa
 use lang::{t, Lang};
@@ -798,7 +799,7 @@ fn install_file(_: &std::path::Path) -> Result<String, String> {
     Err(t("Installazione automatica non disponibile su Windows", "Automatic installation is not available on Windows").to_string())
 }
 
-/// Versione mostrata all'utente (3.18.0), la stessa dichiarata in Cargo.toml.
+/// Versione mostrata all'utente, la stessa dichiarata in Cargo.toml.
 fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -1396,7 +1397,7 @@ struct QuickWait { at: Instant, id: u64 }
 // - Tab/Maiusc+Tab girano solo dentro il dialogo (primo <-> ultimo controllo),
 //   nell'ordine in cui i controlli sono disegnati; il fuoco si vede dal bordo scuro.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Dlg { Pwd, Pall, Cfg, Print, Info }
+enum Dlg { Pwd, Pall, Cfg, Print, Info, Protect }
 #[derive(Default)]
 struct DlgFocus {
     seen: Option<Dlg>,                 // dialogo in cima al fotogramma precedente (fuoco iniziale)
@@ -1437,7 +1438,8 @@ fn sense_no_focus(click: bool, drag: bool) -> egui::Sense {
 impl App {
     /// Dialogo in cima: l'ultimo disegnato. Solo lui riceve Invio/Esc/Tab, gli altri sotto no.
     fn top_dlg(&self) -> Option<Dlg> {
-        if self.show_info { Some(Dlg::Info) }
+        if !self.pending_save.is_empty() { Some(Dlg::Protect) }
+        else if self.show_info { Some(Dlg::Info) }
         else if self.pwd.is_some() { Some(Dlg::Pwd) }
         else if self.show_print { Some(Dlg::Print) }
         else if self.show_cfg { Some(Dlg::Cfg) }
@@ -1498,6 +1500,7 @@ struct App {
     upd: Option<std::sync::mpsc::Receiver<(String, String)>>, upd_msg: String, upd_url: String,
     inst: Option<std::sync::mpsc::Receiver<InstMsg>>, inst_msg: String, // installazione diretta dell'ultima release
     pwd: Option<PwdAsk>,
+    pending_save: Vec<pdfprotect::PendingSave>,
     pv_raw: Option<(RawKey, usize, usize, Vec<u8>)>, pv_gen: u64, last_size: (i32, i32), last_change: Instant,
     pan: bool, search: String, search_hit: Option<(usize, usize)>, search_focus: bool, jump: bool,
     show_cfg: bool, cfg: Settings, cfg_tab: usize,
@@ -1540,7 +1543,7 @@ impl App {
         detect_byte_order(pdfium);
         let start_pan = st.start_pan;
         let ipc = listener.map(|l| { let (tx, rx) = std::sync::mpsc::channel(); serve(l, tx, cc.egui_ctx.clone()); rx });
-        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, dlg_focus: DlgFocus::default(), pall_spec: Vec::new(), grp_use: false, drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, form_edit: None, pdftask: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), inst: None, inst_msg: String::new(), pwd: None, cups_open: false, quick_wait: None };
+        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, started: false, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, dlg_focus: DlgFocus::default(), pall_spec: Vec::new(), grp_use: false, drv_seen: String::new(), gjob: None, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: None, form_edit: None, pdftask: None, tab_drag: None, next_id: 1, bar_hide: Instant::now() + Duration::from_secs(3), bar_lit: Instant::now(), upd: None, upd_msg: String::new(), upd_url: String::new(), inst: None, inst_msg: String::new(), pwd: None, pending_save: vec![], cups_open: false, quick_wait: None };
         #[cfg(target_os = "macos")]
         {
             mac_open::attach(cc.egui_ctx.clone());
@@ -1561,6 +1564,41 @@ impl App {
     }
 
     fn toast(&mut self, s: String) { self.msg = s; self.msg_at = Some(Instant::now()); }
+
+    /// Mette in coda un PDF gia' scritto sul temporaneo: la finestra con la spunta
+    /// «Proteggi con password» decide poi salvataggio normale o cifrato.
+    fn queue_save(&mut self, tmp: PathBuf, dest: PathBuf, success: String, after: pdfprotect::AfterSave) {
+        self.pending_save.push(pdfprotect::PendingSave::new(tmp, dest, success, after, lang::english()));
+    }
+
+    /// Piccola finestra discreta al salvataggio: spunta «Proteggi con password»
+    /// non attiva di partenza, password solo se la si attiva.
+    fn protect_window(&mut self, ctx: &egui::Context) {
+        if self.pending_save.is_empty() { return; }
+        let keys = self.dlg_keys(ctx, Dlg::Protect);
+        let mut p = self.pending_save.remove(0);
+        let (action, id_first, id_last, id_save) = pdfprotect::draw(ctx, &mut p, keys.enter, keys.esc, ACCENT);
+        self.dlg_finish(ctx, Dlg::Protect, &keys, id_first, id_last, id_save);
+        match action {
+            pdfprotect::ProtectAction::None => self.pending_save.insert(0, p),
+            pdfprotect::ProtectAction::Cancel => {
+                p.discard();
+                self.toast(if lang::english() { "PDF save cancelled".into() } else { "Salvataggio in PDF annullato".into() });
+            }
+            pdfprotect::ProtectAction::Save => match p.finalize() {
+                Ok(protected) => {
+                    match p.after {
+                        pdfprotect::AfterSave::EditedCopy(di) => if let Some(d) = self.docs.get_mut(di) { d.form_dirty = false; },
+                        pdfprotect::AfterSave::FilledCopy(di) => if let Some(d) = self.docs.get_mut(di) { d.form_dirty = false; },
+                        pdfprotect::AfterSave::None => {}
+                    }
+                    let suffix = if protected { if lang::english() { " (password protected)" } else { " (protetto con password)" } } else { "" };
+                    self.toast(format!("{}{suffix}", p.success));
+                }
+                Err(e) => { p.error = Some(e); self.pending_save.insert(0, p); }
+            },
+        }
+    }
 
     /// Cerca su GitHub la release piu' recente in un thread separato (l'interfaccia resta viva).
     fn check_update(&mut self, ctx: &egui::Context) {
@@ -2133,12 +2171,14 @@ impl App {
         // altrimenti il file salvato non mostrerebbe quello che si vede nell'anteprima.
         let tone_on = st.bright != 0 || st.contrast != 0 || st.satur != 0 || st.invert || st.color == ColorMode::Gray;
         if st.pdf_text && !tone_on && st.nup == 1 && !st.poster && st.scale != ScaleMode::Custom {
-            match self.pdf_vector(&ids, &st, &path) {
+            let tmp = pdfprotect::tmp_path(&path);
+            match self.pdf_vector(&ids, &st, &tmp) {
                 Ok(np) => {
                     let nome = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    self.toast(if lang::english() { format!("PDF saved with the original pages: {nome} ({np} pages)") } else { format!("PDF salvato con le pagine originali: {nome} ({np} pagine)") });
+                    let msg = if lang::english() { format!("PDF saved with the original pages: {nome} ({np} pages)") } else { format!("PDF salvato con le pagine originali: {nome} ({np} pagine)") };
+                    self.queue_save(tmp, path, msg, pdfprotect::AfterSave::None);
                 }
-                Err(e) => err(&e),
+                Err(e) => { let _ = std::fs::remove_file(&tmp); err(&e); }
             }
             return;
         }
@@ -2236,9 +2276,15 @@ impl App {
             err(t("Nessuna pagina da salvare", "No page to save"));
             return;
         }
-        match pdfsave::write(&path, &p.title, &p.out) {
-            Ok(()) => self.toast(if lang::english() { format!("PDF saved: {} ({} pages)", path.display(), p.out.len()) } else { format!("PDF salvato: {} ({} pagine)", path.display(), p.out.len()) }),
-            Err(e) => err(&e),
+        // sul temporaneo: la destinazione viene sostituita solo dopo la finestra
+        // con la spunta «Proteggi con password» (annullando resta intatta)
+        let tmp = pdfprotect::tmp_path(&path);
+        match pdfsave::write(&tmp, &p.title, &p.out) {
+            Ok(()) => {
+                let msg = if lang::english() { format!("PDF saved: {} ({} pages)", path.display(), p.out.len()) } else { format!("PDF salvato: {} ({} pagine)", path.display(), p.out.len()) };
+                self.queue_save(tmp, path, msg, pdfprotect::AfterSave::None);
+            }
+            Err(e) => { let _ = std::fs::remove_file(&tmp); err(&e); }
         }
     }
 
@@ -2266,13 +2312,15 @@ impl App {
         // coincide con la pagina originale (1 su 1, niente poster/scala/toni)
         let tone_on = st.bright != 0 || st.contrast != 0 || st.satur != 0 || st.invert || st.color == ColorMode::Gray;
         if st.pdf_text && !tone_on && st.nup == 1 && !st.poster && st.scale != ScaleMode::Custom {
-            match self.pdf_vector_items(&items, &st, &path) {
+            let tmp = pdfprotect::tmp_path(&path);
+            match self.pdf_vector_items(&items, &st, &tmp) {
                 Ok(np) => {
                     let nome = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    self.toast(if lang::english() { format!("Merged PDF saved with selectable text: {nome} ({np} pages)") }
-                        else { format!("PDF unito salvato con testo selezionabile: {nome} ({np} pagine)") });
+                    let msg = if lang::english() { format!("Merged PDF saved with selectable text: {nome} ({np} pages)") }
+                        else { format!("PDF unito salvato con testo selezionabile: {nome} ({np} pagine)") };
+                    self.queue_save(tmp, path, msg, pdfprotect::AfterSave::None);
                 }
-                Err(e) => err(&e),
+                Err(e) => { let _ = std::fs::remove_file(&tmp); err(&e); }
             }
             return;
         }
@@ -2307,10 +2355,7 @@ impl App {
             dest.pages_mut().copy_page_range_from_document(&d.pdf, p as u16..=p as u16, at)
                 .map_err(|e| format!("{}: {e}", t("Copia della pagina non riuscita", "Could not copy the page")))?;
         }
-        let tmp = path.with_extension("pdf.tmp");
-        dest.save_to_file(&tmp).map_err(|e| format!("{} «{}»: {e}", t("Non riesco a scrivere", "Cannot write"), tmp.display()))?;
-        if path.exists() { let _ = std::fs::remove_file(path); }
-        std::fs::rename(&tmp, path).map_err(|e| format!("{} «{}»: {e}", t("Non riesco a completare il salvataggio di", "Could not finish saving"), path.display()))?;
+        dest.save_to_file(path).map_err(|e| format!("{} «{}»: {e}", t("Non riesco a scrivere", "Cannot write"), path.display()))?;
         Ok(order.len())
     }
 
@@ -3399,17 +3444,16 @@ impl App {
             self.msg_at = Some(Instant::now());
             return;
         }
-        let tmp = path.with_extension("pdf.tmp");
+        let tmp = pdfprotect::tmp_path(&path);
         let saved = self.docs[di].pdf.save_to_file(&tmp);
         if saved.is_ok() { let _ = write_choice_values(&tmp, &self.docs[di].form); }
-        match saved.and_then(|_| std::fs::rename(&tmp, &path).map_err(|e| pdfium_render::prelude::PdfiumError::IoError(e))) {
+        match saved {
             Ok(_) => {
-                self.docs[di].form_dirty = false;
-                self.msg = if lang::english() { format!("Filled copy saved: {}", path.display()) } else { format!("Copia compilata salvata: {}", path.display()) };
+                let msg = if lang::english() { format!("Filled copy saved: {}", path.display()) } else { format!("Copia compilata salvata: {}", path.display()) };
+                self.queue_save(tmp, path, msg, pdfprotect::AfterSave::FilledCopy(di));
             }
-            Err(e) => { self.msg = format!("Salvataggio non riuscito: {e}"); }
+            Err(e) => { let _ = std::fs::remove_file(&tmp); self.msg = format!("Salvataggio non riuscito: {e}"); self.msg_at = Some(Instant::now()); }
         }
-        self.msg_at = Some(Instant::now());
     }
 }
 impl eframe::App for App {
@@ -4158,6 +4202,7 @@ impl eframe::App for App {
         ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("window_outline")))
             .rect_stroke(ctx.screen_rect().shrink(0.75), 0.0, egui::Stroke::new(1.5, Color32::from_gray(75)));
         if self.st != before { self.st.save(); } // stampante / "N su 1" scelti nella barra restano per "Stampa subito"
+        self.protect_window(ctx); // sopra gli altri dialoghi: decide il salvataggio in attesa
         if !self.dlg_open() { self.dlg_focus.seen = None; self.dlg_focus.pending = None; }
     }
 }

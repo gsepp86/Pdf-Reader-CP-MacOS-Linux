@@ -141,6 +141,10 @@ Programma open source sviluppato da **Peppe CP con l'aiuto dell'intelligenza art
 Programma open source — repository: https://github.com/gsepp86/Pdf-Reader-CP
 
 
+## Novità 3.18.4
+
+- **Protezione con password al salvataggio**: quando salvi un PDF compare una piccola finestra con la spunta «Proteggi con password» (non attiva di partenza). Se la attivi, il file salvato si apre solo con la password scelta (cifratura AES-256); dopo l'apertura stampa, copia e modifica restano consentite.
+
 ## Novità 3.18.3
 
 - Stampa allineata a PDF Pro CP: numeri fogli tutti visibili con totale grande, «Impostazioni extra» a tendina, anteprima orizzontale più piccola.
