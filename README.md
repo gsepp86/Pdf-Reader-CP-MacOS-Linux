@@ -1,12 +1,12 @@
 # PDF Reader CP 3.18
 
+🇬🇧 [English version](README.en.md)
+
 ## Anteprima
 
 ![Finestra di stampa compatta con impostazioni extra a tendina](docs/screenshots/stampa-impostazioni-extra.png)
 
 ![Compilazione di un modulo PDF](docs/screenshots/modulo-pdf.png)
-
-
 
 
 **Lettore PDF avanzato per Linux e macOS, con gestione multi-scheda e strumenti professionali di stampa.**
