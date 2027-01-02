@@ -1,0 +1,37 @@
+# Maintainer: Peppe CP <Cartoplanet at libero dot it>
+pkgname=pdf-reader-cp
+pkgver=3.18.5
+pkgrel=1
+pkgdesc="Lightweight multi-tab PDF reader with fast printing (Italian/English)"
+arch=('x86_64')
+url="https://github.com/gsepp86/Pdf-Reader-CP-MacOS-Linux"
+license=('MIT')
+depends=('glibc' 'gcc-libs' 'cups' 'mesa' 'libxkbcommon' 'wayland' 'libx11'
+         'libxcursor' 'libxrandr' 'libxi' 'ttf-dejavu' 'libpdfium')
+makedepends=('rust' 'cargo' 'git' 'pkgconf')
+source=("$pkgname-$pkgver::git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  cargo build --frozen --release
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/PDFReaderCP "$pkgdir/usr/lib/pdfreadercp/PDFReaderCP"
+  # PDFium is loaded from the executable directory.
+  ln -s /usr/lib/libpdfium.so "$pkgdir/usr/lib/pdfreadercp/libpdfium.so"
+  install -dm755 "$pkgdir/usr/bin"
+  printf '#!/bin/sh\nexec /usr/lib/pdfreadercp/PDFReaderCP "$@"\n' > "$pkgdir/usr/bin/pdfreadercp"
+  chmod 755 "$pkgdir/usr/bin/pdfreadercp"
+  install -Dm644 unix/pdfreader-cp.desktop "$pkgdir/usr/share/applications/pdfreader-cp.desktop"
+  install -Dm644 assets/icon.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/pdf-reader-cp.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

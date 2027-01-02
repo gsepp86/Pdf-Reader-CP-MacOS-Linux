@@ -18,6 +18,20 @@ Programma open source sviluppato da **Peppe CP con l'aiuto dell'intelligenza art
 
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
 
+## Arch Linux (AUR)
+
+Su Arch Linux e derivate puoi installarlo da AUR:
+
+```bash
+yay -S pdf-reader-cp
+# oppure, senza helper:
+git clone https://aur.archlinux.org/pdf-reader-cp.git
+cd pdf-reader-cp
+makepkg -si
+```
+
+Pacchetto AUR: https://aur.archlinux.org/packages/pdf-reader-cp
+
 ## 🆕 Novità della versione 3.18
 - **Tastiera nelle finestre**: **Invio** conferma l'azione principale (per esempio Stampa), **Esc** annulla o chiude, **Tab** e **Maiusc+Tab** si spostano tra campi e pulsanti con il fuoco ben visibile. Invio non attiva mai da solo azioni distruttive; nei campi di testo su una riga conferma solo il campo, senza stampare.
 - Versione del programma portata alla 3.18.
@@ -148,3 +162,7 @@ Programma open source — repository: https://github.com/gsepp86/Pdf-Reader-CP
 ## Novità 3.18.3
 
 - Stampa allineata a PDF Pro CP: numeri fogli tutti visibili con totale grande, «Impostazioni extra» a tendina, anteprima orizzontale più piccola.
+
+## Novità 3.18.5
+
+- **Arch Linux (AUR)**: aggiunto il supporto AUR con pacchetto `pdf-reader-cp` (stessa versione 3.18.5).

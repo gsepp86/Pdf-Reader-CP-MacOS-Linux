@@ -19,6 +19,20 @@ Advanced PDF reader for macOS and Linux written in Rust: multi-tab, search, prev
 
 Download the latest version from the [Releases](https://github.com/gsepp86/Pdf-Reader-CP-MacOS-Linux/releases) page of this repository, if available. For build instructions, see the [Italian README](README.md).
 
+## Arch Linux (AUR)
+
+On Arch Linux and derivatives, install it from the AUR:
+
+```bash
+yay -S pdf-reader-cp
+# or, without a helper:
+git clone https://aur.archlinux.org/pdf-reader-cp.git
+cd pdf-reader-cp
+makepkg -si
+```
+
+AUR package: https://aur.archlinux.org/packages/pdf-reader-cp
+
 ## Support the project
 
 If you would like to support my work, press the button below to donate an amount of your choice. Thank you if you do! 😉
